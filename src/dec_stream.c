@@ -1,16 +1,17 @@
-/* Internet radio over HTTP(S): AAC (ADTS) or MP3 served as a plain stream. The codec
- * is sniffed from the first bytes. Dropped connections are reopened a few times;
- * ICY StreamTitle updates come through the meta hook. Streams have no length, so
- * seeking is not possible. */
+/* Internet radio over HTTP(S): MP3, AAC (ADTS) or OGG Vorbis served as a plain
+ * stream. The codec is sniffed from the first bytes. Dropped connections are
+ * reopened a few times; ICY StreamTitle updates come through the meta hook.
+ * Streams have no length, so seeking is not possible. */
 #include <mpg123.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vorbis/vorbisfile.h>
 #include "aac.h"
 #include "decoder.h"
 #include "net.h"
 
-enum { CODEC_MP3 = 1, CODEC_AAC = 2 };
+enum { CODEC_MP3 = 1, CODEC_AAC = 2, CODEC_OGG = 3 };
 
 typedef struct {
     NetStream ns;
@@ -19,11 +20,12 @@ typedef struct {
     char title[256];
     int title_new;
     int codec;
-    int ch;                  /* MP3 channels */
+    int ch;                  /* MP3 / OGG channels */
     uint8_t pre[8192];       /* bytes read while sniffing, handed out first */
     int pre_len, pre_pos;
     mpg123_handle *mh;
     AacDec *aac;
+    OggVorbis_File *vf;
 } StreamState;
 
 static int g_inited;
@@ -84,6 +86,43 @@ static int open_aac(StreamState *s, TrackInfo *ti) {
     return 0;
 }
 
+/* vorbisfile over the stream: non-seekable callbacks, no close (the stream is
+ * owned by the StreamState and shut down after ov_clear) */
+static size_t ov_read_cb(void *ptr, size_t size, size_t nmemb, void *ctx) {
+    StreamState *s = ctx;
+    size_t want = size * nmemb;
+    if (!want) return 0;
+    if (want > 16384) want = 16384;
+    int n = src_net(s, (uint8_t *)ptr, (int)want);
+    return n > 0 ? (size_t)n : 0;
+}
+static int ov_seek_cb(void *ctx, ogg_int64_t off, int whence) { (void)ctx; (void)off; (void)whence; return -1; }
+static long ov_tell_cb(void *ctx) { (void)ctx; return -1; }
+static int ov_close_cb(void *ctx) { (void)ctx; return 0; }
+
+static const ov_callbacks g_ov_cb = {ov_read_cb, ov_seek_cb, ov_close_cb, ov_tell_cb};
+
+static int open_ogg(StreamState *s, TrackInfo *ti) {
+    OggVorbis_File *vf = calloc(1, sizeof *vf);
+    if (!vf) return -1;
+    if (ov_open_callbacks(s, vf, NULL, 0, g_ov_cb) < 0) {
+        free(vf);
+        return -1;
+    }
+    vorbis_info *vi = ov_info(vf, -1);
+    if (!vi || vi->rate <= 0 || vi->channels <= 0) {
+        ov_clear(vf);
+        free(vf);
+        return -1;
+    }
+    s->vf = vf;
+    s->ch = vi->channels;
+    ti->rate = (int)vi->rate;
+    ti->channels = vi->channels;
+    ti->codec = "OGG stream";
+    return 0;
+}
+
 static int open_mp3(StreamState *s, TrackInfo *ti) {
     int err = 0;
     s->mh = mpg123_new(NULL, &err);
@@ -124,6 +163,10 @@ static void s_close_state(StreamState *s) {
         mpg123_close(s->mh);
         mpg123_delete(s->mh);
     }
+    if (s->vf) {
+        ov_clear(s->vf);
+        free(s->vf);
+    }
     if (s->aac) {
         aac_close(s->aac);
         free(s->aac);
@@ -155,12 +198,15 @@ static int s_open(Decoder *d, const char *url, TrackInfo *ti) {
         s->pre_len += n;
     }
 
-    /* an ADTS sync word near the start means AAC; MP3 never uses layer bits 00 */
+    /* "OggS" at the start means an Ogg Vorbis stream; an ADTS sync word near the
+     * start means AAC; otherwise MP3 (MP3 never uses layer bits 00) */
+    int ogg = s->pre_len >= 4 && !memcmp(s->pre, "OggS", 4);
     int aac = 0;
     for (int i = 0; i + 1 < s->pre_len && i < 8192; i++)
         if (s->pre[i] == 0xFF && (s->pre[i + 1] & 0xF6) == 0xF0) { aac = 1; break; }
-    s->codec = aac ? CODEC_AAC : CODEC_MP3;
-    if ((aac ? open_aac(s, ti) : open_mp3(s, ti)) != 0) {
+    s->codec = ogg ? CODEC_OGG : aac ? CODEC_AAC : CODEC_MP3;
+    int ok = s->codec == CODEC_OGG ? open_ogg(s, ti) : s->codec == CODEC_AAC ? open_aac(s, ti) : open_mp3(s, ti);
+    if (ok != 0) {
         s_close_state(s);
         return -1;
     }
@@ -178,6 +224,16 @@ static int s_read(Decoder *d, int16_t *out, int frames) {
     int got;
     if (s->codec == CODEC_AAC) {
         got = aac_read(s->aac, out, frames);
+    } else if (s->codec == CODEC_OGG) {
+        int ch = s->ch, bs, gotb = 0;
+        int want = frames * ch * 2;
+        while (gotb < want) {
+            long r = ov_read(s->vf, (char *)out + gotb, want - gotb, 0, 2, 1, &bs);
+            if (r == OV_HOLE) continue;
+            if (r <= 0) break;
+            gotb += r;
+        }
+        got = gotb / (ch * 2);
     } else {
         size_t want = (size_t)frames * s->ch * 2, bytes = 0;
         uint8_t buf[4096];

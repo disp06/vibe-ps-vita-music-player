@@ -2,12 +2,24 @@
 #define VIBE_NET_H
 #include <stdint.h>
 
-/* one open HTTP stream; ICY metadata (song titles) is split out of the audio */
+#define NET_RXBUF 8192
+
+/* one open HTTP stream; ICY metadata (song titles) is split out of the audio.
+ * http:// streams use a raw socket (accepts ICY 200 OK and other non-standard
+ * replies that sceHttp rejects); https:// streams go through sceHttp. */
 typedef struct {
-    int conn, req;
+    int conn, req;           /* sceHttp request (https:// or fallback) */
+    int fd;                  /* raw socket, -1 = not used */
     int metaint, to_meta;
     char meta[4096];
     int meta_len, meta_new;
+    /* buffered reader for the raw socket */
+    uint8_t rx[NET_RXBUF];
+    int rx_len, rx_pos;
+    /* chunked transfer decoding for the raw socket: -1 = need size line,
+     * 0 = skip the CRLF after a body, > 0 = bytes left in the chunk */
+    int chunk_left;
+    int chunked, chunk_done;
 } NetStream;
 
 int net_init(void);                      /* 0 once networking and HTTP are up */

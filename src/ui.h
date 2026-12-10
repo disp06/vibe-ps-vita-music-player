@@ -9,7 +9,7 @@
 enum { PAGE_PLAYING = 0, PAGE_LIBRARY = 1, PAGE_RADIO = 2, PAGE_SETTINGS = 3, PAGE_COUNT };
 
 /* the Radio tab is hidden for now; the code stays, set to 1 to show it again */
-#define RADIO_TAB 0
+#define RADIO_TAB 1
 int ui_page_visible(int p);
 int ui_next_page(int p);
 int ui_prev_page(int p);

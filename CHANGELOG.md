@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Classic spectrum analyser in the WinAmp skin**: the right-side window (below the cover in portrait) now draws a Spectralissime-style analyser — LED bars in yellow over a green floor, the dashed −60 dB line, falling peak caps, a dB scale from −10 to −100 on both sides and a log frequency axis (31 Hz to 16 kHz). It renders straight from the live FFT, so it follows the track in real time.
+- **OGG Vorbis radio streams** are supported next to MP3 and AAC; the codec is sniffed from the first bytes of the stream.
+- **Radio stream test rig** for the desktop: `tools/preview/icy_server.py` (a tiny ICY/chunked radio server) and `tools/preview/net_test_host.c` (client test), so stream handling can be exercised without hardware.
+
+### Fixed
+- **Internet radio over plain http:// now plays.** The stream is opened on a raw socket and the response is parsed by hand: the `ICY 200 OK` status line that SHOUTcast-style servers send, missing Content-Length and similar quirks no longer abort the connection. This was the reason streams that played fine on a PC were silent in Vibe. Chunked responses are decoded, redirects are followed (including to the playlist path), and https:// streams keep going through sceHttp with certificate checks off.
+
+### Changed
+- The **Radio tab is visible again** (`RADIO_TAB=1`). The raw-socket fix above addresses the silent-stream bug; hardware testing is still pending, so please report stations that still refuse to play (the toast shows the error code).
+
 ## 1.2.0 — 10 December 2026
 
 ### Added
@@ -47,7 +60,6 @@
 
 ### Known limitations
 - Issue #1 (`ux0:music` shows "can't open folder 0x80010001"): the fixes above are in this build, but I could not reproduce it or test on a Vita, so please report whether it still happens.
-- **The internet radio tab is temporarily hidden in this build** (`RADIO_TAB=0` in `src/ui.h`). The radio code (stations, folders, AAC, HLS) ships in the source but the tab is disabled until it passes hardware testing.
 - The flicker, `ux0:music`, and font rendering fixes are not yet confirmed on hardware.
 - Hindi conjunct ligatures are not implemented (no HarfBuzz, to keep the binary small).
 - Arabic is reordered but lists are still left-aligned.

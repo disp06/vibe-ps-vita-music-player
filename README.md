@@ -27,8 +27,8 @@ background playback and an aggressive battery policy.
   burn-in protection slowly shifts the whole UI by a few pixels.
 - **Orientation:** landscape, portrait (console turned left, buttons up) or portrait
   flipped. D-pad and touch are remapped so "up" is always up on screen.
-- **Internet radio** tab (hidden in 1.2.0 until it passes hardware testing): add, rename, re-address and delete stations; group them in folders;
-  paste an `.m3u` playlist URL and it becomes a folder with all its stations. MP3 streams over
+- **Internet radio** tab: add, rename, re-address and delete stations; group them in folders;
+  paste an `.m3u` playlist URL and it becomes a folder with all its stations. MP3, AAC and OGG streams over
   HTTP/HTTPS, with live song titles from ICY metadata. Playing a station queues its folder, so
   L/R switch between stations. Stations live in `ux0:data/Vibe/radio.txt`.
 - **Equalizer** (Settings → equalizer): 10 bands (31 Hz – 16 kHz, ±12 dB), 10 built-in presets
@@ -54,7 +54,9 @@ background playback and an aggressive battery policy.
   - **Minimal** — clean default layout with mini spectrum.
   - **WinAmp classic** — bevelled grey desktop-player windows with a dark LCD for
     time and track title, green spectrum bars, an equalizer window with the ten
-    bands and a green-on-black playlist window. Drawn with the app's own fonts and
+    bands and a green-on-black playlist window, plus a classic spectrum analyser
+    (LED bars in yellow over a green floor with falling peak caps and a log
+    frequency axis). Drawn with the app's own fonts and
     vector icons — close to the look, not a pixel copy.
 - **Power saving** (Settings → power saving, off by default): while playing with the
   screen off, clocks drop 5 s later to 222/83 MHz, and audio-only playback can go as

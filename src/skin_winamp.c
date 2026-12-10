@@ -89,6 +89,79 @@ static void ticker(float x, float y, float w, float px, uint32_t c, const char *
     gfx_noclip();
 }
 
+/* classic spectrum analyser, Spectralissime style: LED columns, yellow over the
+ * -60 dB floor, green below it, falling peak caps, dB grid and a log frequency
+ * axis. The bars come straight from the live FFT (ui.bands), so they follow the
+ * track in real time. */
+static void classic_vis(float x, float y, float w, float h) {
+    const uint32_t k_bg = RGB(8, 12, 30);
+    const uint32_t k_grid = RGB(28, 36, 72);
+    const uint32_t k_lab = RGB(130, 142, 170);
+    gfx_rect(x, y, w, h, k_bg);
+    bevel(x, y, w, h, C_DARK, C_LIGHT);
+
+    float left = x + 26, right = x + w - 30;
+    float top = y + 6, bot = y + h - 16;
+    if (right - left < 60 || bot - top < 48) return;
+    float ih = bot - top;
+
+    /* dB scale: -10 at the top ... -100 at the bottom (v = 1 is -10 dB) */
+    for (int db = -10; db >= -100; db -= 10) {
+        float fy = top + (float)(-db - 10) / 90.0f * ih;
+        int major = db == -10 || db == -60 || db == -100;
+        gfx_rect(left, fy, right - left, 1, major ? k_grid : RGB(18, 24, 50));
+        if (db % 20 == 0 || major) {
+            char lab[8];
+            snprintf(lab, sizeof lab, "%d", db);
+            font_draw_right(FONT_MONO, 9, x + 24, fy - 4, k_lab, lab);
+            font_draw(FONT_MONO, 9, right + 4, fy - 4, k_lab, lab);
+        }
+    }
+
+    /* the -60 dB floor line, where green turns yellow */
+    float floor_y = top + 50.0f / 90.0f * ih;
+    for (int fx = 0; fx < (int)(right - left); fx += 6) gfx_rect(left + fx, floor_y, 3, 1, RGB(120, 130, 150));
+
+    /* bars: LED segments, log frequency labels underneath */
+    static const float k_f[10] = {31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
+    static const char *k_fl[10] = {"31", "63", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"};
+    float rate = ui.ps.rate > 0 ? (float)ui.ps.rate : 44100.0f;
+    float fmin = 1.5f * rate / 512.0f, fmax = 255.0f * rate / 512.0f;
+    float lspan = logf(fmax / fmin);
+    int seg_h = 4, pitch = seg_h + 1;
+    float bw = (right - left) / NBANDS;
+    float clip = bot - 8; /* keep the bars above the frequency axis */
+    for (int b = 0; b < NBANDS; b++) {
+        float bx = left + b * bw + 1, bwi = bw - 2;
+        float lit = ui.bands[b] * (clip - top);
+        int segs = (int)(lit / pitch);
+        for (int sg = 0; sg < segs; sg++) {
+            float sy = clip - (sg + 1) * pitch + 1;
+            float sv = (clip - sy) / (clip - top);              /* 0..1 level of this segment */
+            uint32_t c = sv > 0.5556f ? C_YELLOW : RGB(0, 170, 60);
+            gfx_rect(bx, sy, bwi, seg_h, c);
+        }
+        /* falling peak cap */
+        float pv = ui.peaks[b] * (clip - top);
+        int pseg = (int)(pv / pitch);
+        if (pseg > 0) {
+            float py = clip - pseg * pitch;
+            gfx_rect(bx, py, bwi, 2, ui.peaks[b] > 0.9f ? C_RED : C_YELLOW);
+        }
+        /* tick under every other bar */
+        if (b % 2 == 0) gfx_rect(bx + bwi / 2, bot, 1, 2, k_grid);
+    }
+
+    /* frequency labels at their log positions (bands are log-spaced too) */
+    for (int i = 0; i < 10; i++) {
+        float f = k_f[i];
+        if (f < fmin || f > fmax) continue;
+        float fx = left + logf(f / fmin) / lspan * (right - left);
+        gfx_rect(fx, bot, 1, 4, k_lab);
+        font_draw_center(FONT_MONO, 9, fx, bot + 4, k_lab, k_fl[i]);
+    }
+}
+
 static void main_window(float x, float y, float w) {
     float h = 236;
     float cy = window(x, y, w, h, "WINAMP");
@@ -242,19 +315,28 @@ static void page_playing(void) {
         main_window(6, TOP, w);
         eq_window(6, TOP + 244, w, H - TOP - 250);
         float cx = 6 + w + 10, cw = W - cx - 6;
-        float cy = window(cx, TOP, cw, H - TOP - 6, "WINAMP VIS");
-        float side = fminf(cw - 16, H - cy - 16);
-        if (ui.cover) gfx_tex_draw(ui.cover, 0, 0, gfx_tex_w(ui.cover), gfx_tex_h(ui.cover), cx + 8, cy, side, side, RGB(255, 255, 255));
-        else gfx_rect(cx + 8, cy, side, side, C_TRACK);
+        float cy = window(cx, TOP, cw, H - TOP - 6, "WINAMP SPECTRUM");
+        float vh = H - cy - 6;
+        float ah = vh * 0.62f;
+        classic_vis(cx, cy, cw, ah);
+        float side = fminf(cw - 16, vh - ah - 16);
+        if (side > 60) {
+            if (ui.cover) gfx_tex_draw(ui.cover, 0, 0, gfx_tex_w(ui.cover), gfx_tex_h(ui.cover), cx + (cw - side) / 2, cy + ah + 8, side, side, RGB(255, 255, 255));
+            else gfx_rect(cx + (cw - side) / 2, cy + ah + 8, side, side, C_TRACK);
+        }
     } else {
         main_window(6, TOP, W - 12);
         eq_window(6, TOP + 244, W - 12, 200);
         float cy0 = TOP + 452;
         float cw = W - 12, ch = H - cy0 - 6;
-        float cy = window(6, cy0, cw, ch, "WINAMP VIS");
-        float side = fminf(cw - 16, ch - (cy - cy0) - 8);
-        if (ui.cover) gfx_tex_draw(ui.cover, 0, 0, gfx_tex_w(ui.cover), gfx_tex_h(ui.cover), 14, cy, side, side, RGB(255, 255, 255));
-        else gfx_rect(14, cy, side, side, C_TRACK);
+        float cy = window(6, cy0, cw, ch, "WINAMP SPECTRUM");
+        float ah = (ch - (cy - cy0)) * 0.55f;
+        classic_vis(6, cy, cw, ah);
+        float side = fminf(cw - 16, ch - (cy - cy0) - ah - 16);
+        if (side > 60) {
+            if (ui.cover) gfx_tex_draw(ui.cover, 0, 0, gfx_tex_w(ui.cover), gfx_tex_h(ui.cover), (W - side) / 2, cy + ah + 6, side, side, RGB(255, 255, 255));
+            else gfx_rect((W - side) / 2, cy + ah + 6, side, side, C_TRACK);
+        }
     }
 }
 
