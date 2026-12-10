@@ -1,5 +1,6 @@
 #include "decoder.h"
 #include <ctype.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,9 +19,22 @@ int decoder_supported(const char *name) {
     return ieq(e, "mp3") || ieq(e, "ogg") || ieq(e, "oga") || ieq(e, "flac") || ieq(e, "wav");
 }
 
+int decoder_is_url(const char *path) { return !strncmp(path, "http://", 7) || !strncmp(path, "https://", 8); }
+
+/* .m3u8 (ignoring any query string) is an HLS playlist */
+static int is_hls(const char *url) {
+    char b[400];
+    snprintf(b, sizeof b, "%s", url);
+    char *q = strchr(b, '?');
+    if (q) *q = 0;
+    size_t n = strlen(b);
+    return n >= 5 && ieq(b + n - 5, ".m3u8");
+}
+
 int decoder_for(const char *path, Decoder *d) {
     const char *e = ext(path);
-    if (ieq(e, "mp3")) *d = dec_mp3;
+    if (decoder_is_url(path)) *d = is_hls(path) ? dec_hls : dec_stream;
+    else if (ieq(e, "mp3")) *d = dec_mp3;
     else if (ieq(e, "ogg") || ieq(e, "oga")) *d = dec_ogg;
     else if (ieq(e, "flac")) *d = dec_flac;
     else if (ieq(e, "wav")) *d = dec_wav;

@@ -1,7 +1,7 @@
 # Vibe — music player for PS Vita
 
 A lightweight native homebrew music player for the PlayStation Vita (tuned for the
-PCH-1000 OLED), with three animated skins, portrait and landscape layouts,
+PCH-1000 OLED), with four animated skins, portrait and landscape layouts,
 background playback and an aggressive battery policy.
 
 ![portrait](docs/hero_portrait.png)
@@ -27,6 +27,17 @@ background playback and an aggressive battery policy.
   burn-in protection slowly shifts the whole UI by a few pixels.
 - **Orientation:** landscape, portrait (console turned left, buttons up) or portrait
   flipped. D-pad and touch are remapped so "up" is always up on screen.
+- **Internet radio** tab (hidden in 1.2.0 until it passes hardware testing): add, rename, re-address and delete stations; group them in folders;
+  paste an `.m3u` playlist URL and it becomes a folder with all its stations. MP3 streams over
+  HTTP/HTTPS, with live song titles from ICY metadata. Playing a station queues its folder, so
+  L/R switch between stations. Stations live in `ux0:data/Vibe/radio.txt`.
+- **Equalizer** (Settings → equalizer): 10 bands (31 Hz – 16 kHz, ±12 dB), 10 built-in presets
+  (Flat, Pop, Rock, Jazz, Classical, Dance, Hip-Hop, Acoustic, Bass Booster, Vocal Booster)
+  and 2 user presets you save yourself.
+- **Audio enhancer** (Settings → audio enhancer): bass boost, stereo width, clarity (high shelf)
+  and output gain, with a soft limiter so boosted peaks don't clip. A smaller set than
+  JamesDSP: no convolver, reverb or crossfeed.
+- **Settings scroll:** drag or use the d-pad, with a scroll bar.
 - **Themes:** true-black dark (#000000) and light, 6 accent colours.
 - **Languages:** English (default), Русский, Українська, 简体中文, Español, Português,
   हिन्दी, العربية, Français. Pick one in Settings → language; it is saved to
@@ -41,6 +52,15 @@ background playback and an aggressive battery policy.
     playback position, oscilloscope, 24-band spectrum with peak hold, stereo level
     meters, radar sweep, segmented seek bar, scan-line page wipe.
   - **Minimal** — clean default layout with mini spectrum.
+  - **WinAmp classic** — bevelled grey desktop-player windows with a dark LCD for
+    time and track title, green spectrum bars, an equalizer window with the ten
+    bands and a green-on-black playlist window. Drawn with the app's own fonts and
+    vector icons — close to the look, not a pixel copy.
+- **Power saving** (Settings → power saving, off by default): while playing with the
+  screen off, clocks drop 5 s later to 222/83 MHz, and audio-only playback can go as
+  low as 166 MHz CPU / 41 MHz GPU.
+- **Listening statistics** (local only): play count and listening time per track,
+  saved to `ux0:data/Vibe/stats.txt` and shown in Settings → listening stats.
 
 ## Buttons
 
@@ -50,7 +70,7 @@ background playback and an aggressive battery policy.
 | ✕ (enter) | play/pause · open folder or play file · change setting |
 | ○ (back) | up a folder / back |
 | △ | switch Now playing ↔ Library |
-| □ | Always On toggle |
+| □ | Always On toggle (on the Radio tab: station menu) |
 | START | Settings |
 | SELECT | screen off now |
 | D-pad (Now playing) | ←/→ seek 10 s · ↑ repeat mode · ↓ shuffle |
@@ -105,7 +125,14 @@ make -C tools/preview && tools/preview/vibe_preview docs/previews
 | `src/shape.c` | Arabic joining + lam-alef, Devanagari vowel-sign order, RTL run order |
 | `src/i18n.c` | UI strings for the nine languages |
 | `src/app.c`, `ui.c` | pages, touch/buttons, settings, FFT visualiser, icons |
-| `src/skin_*.c` | the three skins |
+| `src/dsp.c` | equalizer, presets, audio enhancer, soft limiter |
+| `src/radio.c` | station list, folders, `.m3u` import |
+| `src/kbd.c` | on-screen keyboard for names and URLs |
+| `src/net_vita.c`, `net_host.c` | sceNet / sceHttp (Vita) and the no-network preview stub |
+| `src/dec_stream.c` | internet radio: HTTP stream into mpg123 (feed mode) |
+| `src/display_state.c` | screen state machine: active → dimming → off → waking |
+| `src/stats.c` | per-track play count and listening time |
+| `src/skin_*.c` | the four skins |
 
 ## How it was made
 

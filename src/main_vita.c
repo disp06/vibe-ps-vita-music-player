@@ -10,6 +10,7 @@
 #include <string.h>
 #include <time.h>
 #include "app.h"
+#include "display_state.h"
 #include "font.h"
 #include "gfx.h"
 #include "player.h"
@@ -17,6 +18,7 @@
 #include "ui.h"
 
 #define DATA_DIR "ux0:data/Vibe"
+#define POWER_SAVE_DELAY 5.0 /* seconds with the screen off before the clock drops */
 
 int _newlib_heap_size_user = 64 * 1024 * 1024;
 
@@ -66,7 +68,8 @@ int main(void) {
     int prev_touch = 0;
     int swallow = 0; /* input that woke the screen is not passed on */
     double last = sys_time();
-    double last_input = last;
+    ds_init(last);
+    double screen_off_t = -1; /* when the screen (or the app) went away, -1 while visible */
     int was_playing = 0;
 
     while (!sys_quit_requested()) {
@@ -90,14 +93,16 @@ int main(void) {
 
         int playing = ui.ps.status == PS_PLAYING;
 
-        /* display policy */
-        if (!sys_screen_on()) {
-            if (any) { sys_screen(1); sys_perf(PERF_UI); swallow = 1; last_input = now; }
-        } else if (cfg.screen_off && !cfg.always_on && playing && sys_foreground() &&
-                   now - last_input > cfg.screen_off && now - ui.toast_t > 2) {
+        /* display policy: see display_state.c */
+        int want = ds_update(now, sys_screen_on(), any || (playing && !was_playing), playing, sys_foreground(),
+                             cfg.always_on ? 0 : cfg.screen_off, now - ui.toast_t <= 2);
+        if (want && !sys_screen_on()) {
+            sys_screen(1);
+            sys_perf(PERF_UI);
+            swallow = 1;
+        } else if (!want && sys_screen_on()) {
             sys_screen(0);
         }
-        if (any) last_input = now;
         if (swallow && !raw && !touching) swallow = 0;
         sys_tick(playing, any, cfg.always_on);
 
@@ -117,14 +122,19 @@ int main(void) {
         }
 
         if (!sys_visible()) {
-            /* nothing to see: keep the decoder fed at low clocks and don't render */
-            sys_perf(PERF_ECO);
+            /* nothing to see: keep the decoder fed at low clocks and don't render.
+             * Power saving drops the clock only N seconds after the screen goes off,
+             * and any button or touch raises it again at once. */
+            if (screen_off_t < 0) screen_off_t = now;
+            if (any) screen_off_t = now;
+            int save = cfg.power_save && playing && now - screen_off_t > POWER_SAVE_DELAY;
+            sys_perf(save ? PERF_SAVE : PERF_ECO);
             app_update(dt, now);
             sceKernelDelayThread(50 * 1000);
             was_playing = playing;
             continue;
         }
-        if (playing && !was_playing) last_input = now; /* start the screen-off countdown */
+        screen_off_t = -1;
         was_playing = playing;
 
         app_input(&in);

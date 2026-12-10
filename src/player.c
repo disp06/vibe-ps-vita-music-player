@@ -11,6 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "decoder.h"
+#include "dsp.h"
+#include "net.h"
 
 #define RING (1 << 16)  /* frames, stereo */
 #define GRAIN 2048
@@ -31,10 +33,15 @@ static float g_viz[VIZ];
 static unsigned g_viz_w;
 static float g_lvl_l, g_lvl_r;
 
-static char **g_q;
+static char **g_q, **g_qname;
 static int g_qn, g_qi;
 static int *g_order;
 static int g_shuffle, g_repeat;
+static DspParams g_dsp;
+static int g_open_err;
+/* fades: pause/resume ramp the output gain, and every track starts from silence */
+#define FADE_TIME 0.08f
+static int g_fade_target = 1, g_pausing;
 
 static Decoder g_dec;
 static int g_dec_open;
@@ -114,13 +121,25 @@ static int open_track(int qi) {
     memset(&g_ti, 0, sizeof g_ti);
     if (qi < 0 || qi >= g_qn) return -1;
     if (!decoder_for(g_q[qi], &g_dec)) return -1;
-    UNLOCK(); /* file I/O without blocking the UI */
+    char name[256] = "";
+    if (g_qname && g_qname[qi]) snprintf(name, sizeof name, "%s", g_qname[qi]);
+    int url = decoder_is_url(g_q[qi]);
+    UNLOCK(); /* file I/O and network without blocking the UI */
     int r = g_dec.open(&g_dec, g_q[qi], &g_ti);
-    if (r == 0 && !g_ti.cover) load_folder_cover(g_q[qi]);
+    if (r == 0 && !g_ti.cover && !url) load_folder_cover(g_q[qi]);
     LOCK();
-    if (r != 0) return -1;
+    if (r != 0) {
+        int e = net_error();
+        g_open_err = e ? e : 1;
+        return -1;
+    }
     g_dec_open = 1;
-    if (!g_ti.title[0]) stem(g_ti.title, sizeof g_ti.title, g_q[qi]);
+    dsp_reset();
+    if (!g_ti.title[0]) {
+        if (name[0]) snprintf(g_ti.title, sizeof g_ti.title, "%s", name);
+        else if (url) snprintf(g_ti.title, sizeof g_ti.title, "%s", "Stream");
+        else stem(g_ti.title, sizeof g_ti.title, g_q[qi]);
+    }
     g_decim = 1;
     int rate = g_ti.rate;
     while (rate > 48000 && g_decim < 8) { g_decim *= 2; rate /= 2; }
@@ -165,8 +184,17 @@ static void advance(int from_user) {
     g_rd = g_wr = 0;
 }
 
+/* called with the lock held */
+static void set_icy(const char *t) {
+    if (!strcmp(g_ti.title, t)) return;
+    ti_set(g_ti.title, t, sizeof g_ti.title);
+    if (g_qname && g_qi >= 0 && g_qi < g_qn && g_qname[g_qi]) ti_set(g_ti.artist, g_qname[g_qi], sizeof g_ti.artist);
+    g_track_id++;
+}
+
 static int decode_thread(SceSize a, void *b) {
-    static int16_t tmp[CHUNK * 8 * 2];
+    static int16_t tmp[CHUNK * 8 * 2], ob[CHUNK * 2];
+    static int dsp_ver = -1, dsp_rate;
     while (!g_quit) {
         LOCK();
         if (g_cmd == CMD_LOAD) {
@@ -203,14 +231,20 @@ static int decode_thread(SceSize a, void *b) {
         int gen = g_gen;
         int ch = g_ti.channels > 2 ? 2 : g_ti.channels;
         int dm = g_decim;
+        DspParams dp = g_dsp;
+        int rate = g_ring_rate;
         UNLOCK();
+        if (dp.ver != dsp_ver || rate != dsp_rate) {
+            dsp_configure(&dp, rate);
+            dsp_ver = dp.ver;
+            dsp_rate = rate;
+        }
         if (!busy) { sceKernelDelayThread(8000); continue; }
 
         int n = g_dec.read(&g_dec, tmp, CHUNK * dm);
-        LOCK();
-        if (gen != g_gen) { UNLOCK(); continue; } /* seek/load raced us: drop it */
-        if (n <= 0) { g_eof = 1; UNLOCK(); continue; }
-        int frames = n / dm;
+        char icy[256];
+        int has_icy = g_dec.meta && g_dec.meta(&g_dec, icy, sizeof icy);
+        int frames = n > 0 ? n / dm : 0;
         for (int i = 0; i < frames; i++) {
             int l = 0, r = 0;
             for (int k = 0; k < dm; k++) {
@@ -218,9 +252,18 @@ static int decode_thread(SceSize a, void *b) {
                 l += s[0];
                 r += ch > 1 ? s[1] : s[0];
             }
+            ob[i * 2] = l / dm;
+            ob[i * 2 + 1] = r / dm;
+        }
+        dsp_process(ob, frames);
+        LOCK();
+        if (gen != g_gen) { UNLOCK(); continue; } /* seek/load raced us: drop it */
+        if (has_icy) set_icy(icy);
+        if (n <= 0) { g_eof = 1; UNLOCK(); continue; }
+        for (int i = 0; i < frames; i++) {
             unsigned w = (g_wr + i) & (RING - 1);
-            g_ring[w * 2] = l / dm;
-            g_ring[w * 2 + 1] = r / dm;
+            g_ring[w * 2] = ob[i * 2];
+            g_ring[w * 2 + 1] = ob[i * 2 + 1];
         }
         g_wr += frames;
         UNLOCK();
@@ -230,7 +273,8 @@ static int decode_thread(SceSize a, void *b) {
 
 static int output_thread(SceSize a, void *b) {
     static int16_t out[GRAIN * 2];
-    int cur_rate = 0;
+    int cur_rate = 0, fade_tid = -1;
+    float fade = 0;
     while (!g_quit) {
         LOCK();
         if (g_status != PS_PLAYING) { UNLOCK(); sceKernelDelayThread(10000); continue; }
@@ -239,7 +283,13 @@ static int output_thread(SceSize a, void *b) {
         if (avail >= GRAIN) take = GRAIN;
         else if (g_eof && avail > 0) take = avail;
         else if (g_eof && avail == 0 && !g_track_done) { g_track_done = 1; UNLOCK(); sceKernelDelayThread(2000); continue; }
-        if (!take) { UNLOCK(); sceKernelDelayThread(3000); continue; }
+        if (!take) {
+            /* nothing to play: a pause requested now completes without a fade */
+            if (g_pausing) { g_pausing = 0; g_status = PS_PAUSED; }
+            UNLOCK();
+            sceKernelDelayThread(3000);
+            continue;
+        }
         for (int i = 0; i < take; i++) {
             unsigned r = (g_rd + i) & (RING - 1);
             out[i * 2] = g_ring[r * 2];
@@ -247,18 +297,42 @@ static int output_thread(SceSize a, void *b) {
         }
         memset(out + take * 2, 0, (GRAIN - take) * 4);
         g_rd += take;
-        int gen = g_gen, rate = g_ring_rate;
+        int gen = g_gen, rate = g_ring_rate, tid = g_track_id;
+        float tgt = g_fade_target ? 1.0f : 0.0f;
         UNLOCK();
 
-        if (rate != cur_rate) {
-            if (g_port < 0) g_port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, GRAIN, rate, SCE_AUDIO_OUT_MODE_STEREO);
-            else sceAudioOutSetConfig(g_port, GRAIN, rate, SCE_AUDIO_OUT_MODE_STEREO);
+        if (tid != fade_tid) {
+            fade_tid = tid;
+            fade = 0;
+        }
+        float step = 1.0f / (FADE_TIME * rate);
+        for (int i = 0; i < take; i++) {
+            if (fade < tgt) fade = fade + step > tgt ? tgt : fade + step;
+            else if (fade > tgt) fade = fade - step < tgt ? tgt : fade - step;
+            out[i * 2] = (int16_t)(out[i * 2] * fade);
+            out[i * 2 + 1] = (int16_t)(out[i * 2 + 1] * fade);
+        }
+        if (g_pausing && fade <= 0.0f) {
+            LOCK();
+            g_pausing = 0;
+            if (g_status == PS_PLAYING) g_status = PS_PAUSED;
+            UNLOCK();
+        }
+
+        /* a port that fails to take a new rate is released and reopened below */
+        if (g_port >= 0 && rate != cur_rate && sceAudioOutSetConfig(g_port, GRAIN, rate, SCE_AUDIO_OUT_MODE_STEREO) < 0) {
+            sceAudioOutReleasePort(g_port);
+            g_port = -1;
+        }
+        if (g_port < 0) {
+            g_port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, GRAIN, rate, SCE_AUDIO_OUT_MODE_STEREO);
             if (g_port >= 0) {
                 int vol[2] = {SCE_AUDIO_VOLUME_0DB, SCE_AUDIO_VOLUME_0DB};
                 sceAudioOutSetVolume(g_port, SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH, vol);
             }
-            cur_rate = rate;
         }
+        /* no port: cur_rate stays stale, so the next grain tries to open it again */
+        cur_rate = g_port >= 0 ? rate : 0;
         /* visualiser tap (cheap: one pass, no FFT here) */
         float pl = 0, pr = 0;
         for (int i = 0; i < take; i += 2) {
@@ -271,8 +345,13 @@ static int output_thread(SceSize a, void *b) {
         }
         g_lvl_l = g_lvl_l * 0.6f + pl * 0.4f;
         g_lvl_r = g_lvl_r * 0.6f + pr * 0.4f;
-        if (g_port >= 0) sceAudioOutOutput(g_port, out);
-        else sceKernelDelayThread(GRAIN * 1000000LL / rate);
+        if (g_port >= 0 && sceAudioOutOutput(g_port, out) < 0) {
+            /* the port died (e.g. after a system audio reset): reopen it on the next grain */
+            sceAudioOutReleasePort(g_port);
+            g_port = -1;
+            cur_rate = 0;
+        }
+        if (g_port < 0) sceKernelDelayThread(GRAIN * 1000000LL / rate);
         LOCK();
         if (gen == g_gen) g_consumed += take;
         UNLOCK();
@@ -298,12 +377,18 @@ void player_shutdown(void) {
     if (g_port >= 0) sceAudioOutReleasePort(g_port);
 }
 
-void player_play_list(char **paths, int n, int start) {
+void player_play_list(char **paths, char **names, int n, int start) {
     LOCK();
     for (int i = 0; i < g_qn; i++) free(g_q[i]);
     free(g_q);
+    if (g_qname) {
+        for (int i = 0; i < g_qn; i++) free(g_qname[i]);
+        free(g_qname);
+    }
     g_q = malloc(sizeof(char *) * (n ? n : 1));
     for (int i = 0; i < n; i++) g_q[i] = strdup(paths[i]);
+    g_qname = names ? malloc(sizeof(char *) * (n ? n : 1)) : NULL;
+    for (int i = 0; names && i < n; i++) g_qname[i] = names[i] ? strdup(names[i]) : NULL;
     g_qn = n;
     make_order(start);
     g_cmd = CMD_LOAD;
@@ -311,15 +396,47 @@ void player_play_list(char **paths, int n, int start) {
     UNLOCK();
 }
 
-void player_toggle(void) {
+void player_set_dsp(const DspParams *p) {
     LOCK();
-    if (g_status == PS_PLAYING) g_status = PS_PAUSED;
-    else if (g_status == PS_PAUSED) g_status = PS_PLAYING;
-    else if (g_qn) { g_cmd = CMD_LOAD; g_cmd_i = g_qi; }
+    int ver = g_dsp.ver + 1;
+    g_dsp = *p;
+    g_dsp.ver = ver;
     UNLOCK();
 }
 
-void player_stop(void) { LOCK(); g_cmd = CMD_STOP; UNLOCK(); }
+int player_take_error(void) {
+    LOCK();
+    int r = g_open_err;
+    g_open_err = 0;
+    UNLOCK();
+    return r;
+}
+
+void player_toggle(void) {
+    LOCK();
+    if (g_status == PS_PLAYING && !g_pausing) {
+        g_pausing = 1;          /* the output thread fades out, then pauses */
+        g_fade_target = 0;
+    } else if (g_pausing) {     /* resumed before the fade finished */
+        g_pausing = 0;
+        g_fade_target = 1;
+    } else if (g_status == PS_PAUSED) {
+        g_status = PS_PLAYING;
+        g_fade_target = 1;
+    } else if (g_qn) {
+        g_cmd = CMD_LOAD;
+        g_cmd_i = g_qi;
+    }
+    UNLOCK();
+}
+
+void player_stop(void) {
+    LOCK();
+    g_cmd = CMD_STOP;
+    g_pausing = 0;
+    g_fade_target = 1;
+    UNLOCK();
+}
 
 void player_next(void) {
     LOCK();

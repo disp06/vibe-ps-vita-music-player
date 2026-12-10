@@ -14,6 +14,7 @@
 #define IDLE_SUSPEND_S (10 * 60)
 
 static int g_cross = 1, g_screen = 1, g_fg = 1;
+static int g_want = 1;   /* display state the user asked for (kept across suspend/resume) */
 static volatile int g_quit, g_awake, g_hold_oled;
 static volatile unsigned g_last_active;
 static int g_perf = -1;
@@ -67,7 +68,14 @@ static void on_event(int e) {
     if (e == 0x10000002) g_fg = 0;                 /* deactivated */
     if (e == 0x10000001 || e == 0x10000003) {      /* activated / resumed */
         g_fg = 1;
-        g_screen = 1;
+        /* come back in the display state the user last chose, never force it on */
+        if (g_want && !g_screen) {
+            g_screen = 1;
+            scePowerRequestDisplayOn();
+        } else if (!g_want && g_screen) {
+            g_screen = 0;
+            scePowerRequestDisplayOff();
+        }
     }
 }
 
@@ -106,6 +114,7 @@ int sys_foreground(void) { return g_fg; }
 int sys_screen_on(void) { return g_screen; }
 
 void sys_screen(int on) {
+    g_want = on;
     if (on == g_screen) return;
     g_screen = on;
     if (on) scePowerRequestDisplayOn();
@@ -125,6 +134,12 @@ void sys_perf(int level) {
         scePowerSetGpuXbarClockFrequency(111);
         break;
     case PERF_IDLE:
+        scePowerSetArmClockFrequency(222);
+        scePowerSetBusClockFrequency(166);
+        scePowerSetGpuClockFrequency(83);
+        scePowerSetGpuXbarClockFrequency(83);
+        break;
+    case PERF_SAVE:
         scePowerSetArmClockFrequency(222);
         scePowerSetBusClockFrequency(166);
         scePowerSetGpuClockFrequency(83);

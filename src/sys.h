@@ -1,7 +1,8 @@
 #ifndef VIBE_SYS_H
 #define VIBE_SYS_H
 
-enum { PERF_UI = 0, PERF_IDLE = 1, PERF_ECO = 2 };
+/* UI: animated, IDLE: static UI, ECO: screen off/background, SAVE: opt-in power saving while playing with the screen off */
+enum { PERF_UI = 0, PERF_IDLE = 1, PERF_ECO = 2, PERF_SAVE = 3 };
 
 int sys_init(void);
 void sys_exit(void);

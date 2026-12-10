@@ -1,0 +1,33 @@
+name: build vpk
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: vitasdk/vitasdk:latest
+    env:
+      VITASDK: /usr/local/vitasdk
+      PATH: /usr/local/vitasdk/bin:/usr/bin:/bin:/usr/local/bin
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install libraries
+        run: vdpm install libvita2d mpg123 libvorbis libogg flac libpng zlib freetype libjpeg-turbo
+
+      - name: Build
+        run: |
+          mkdir build
+          cd build
+          cmake ..
+          make -j"$(nproc)"
+
+      - name: Upload vpk
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibe-vpk
+          path: build/vibe.vpk
+          if-no-files-found: error

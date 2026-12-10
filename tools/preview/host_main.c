@@ -18,7 +18,9 @@ static uint8_t *fake_cover;
 static int fake_cover_n, fake_cover_given;
 int player_init(void) { return 0; }
 void player_shutdown(void) {}
-void player_play_list(char **p, int n, int s) {}
+void player_play_list(char **p, char **names, int n, int s) {}
+void player_set_dsp(const DspParams *p) {}
+int player_take_error(void) { return 0; }
 void player_toggle(void) {}
 void player_stop(void) {}
 void player_next(void) {}
@@ -107,14 +109,14 @@ int main(int argc, char **argv) {
     app_init("/tmp");
     cfg.repeat = 2;
     browser_fake(&ui.br, "ux0:/music/Airwave Sessions", k_files, sizeof k_files / sizeof *k_files);
-    static const char *skins[] = {"metro", "retro", "minimal"};
-    static const char *pages[] = {"playing", "library", "settings"};
+    static const char *skins[] = {"metro", "retro", "minimal", "winamp"};
+    static const char *pages[] = {"playing", "library", "radio", "settings"};
     char name[512];
     int only = argc > 2 ? atoi(argv[2]) : -1;
     for (int s = 0; s < SKIN_COUNT; s++) {
         if (only >= 0 && s != only) continue;
         for (int o = 0; o < 2; o++)
-            for (int p = 0; p < 3; p++) {
+            for (int p = 0; p < PAGE_COUNT; p++) {
                 snprintf(name, sizeof name, "%s/%s_%s_%s_dark.png", outdir, skins[s], o ? "portrait" : "landscape", pages[p]);
                 render(name, s, p, o, 1, 3.0);
             }

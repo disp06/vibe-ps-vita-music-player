@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "i18n.h"
+#include "radio.h"
+#include "stats.h"
 
 UI ui;
 
@@ -48,19 +50,93 @@ const char *ui_title(void) { return ui.ps.title[0] ? ui.ps.title : (ui.ps.qcount
 const char *ui_artist(void) { return ui.ps.artist[0] ? ui.ps.artist : (ui.ps.qcount ? tr(S_UNKNOWN_ARTIST) : tr(S_PICK_TRACK)); }
 int ui_playing(void) { return ui.ps.status == PS_PLAYING; }
 
+int ui_page_visible(int p) { return p != PAGE_RADIO || RADIO_TAB; }
+
+int ui_next_page(int p) {
+    for (int k = 1; k <= PAGE_COUNT; k++) {
+        int q = (p + k) % PAGE_COUNT;
+        if (ui_page_visible(q)) return q;
+    }
+    return p;
+}
+
+int ui_prev_page(int p) {
+    for (int k = 1; k <= PAGE_COUNT; k++) {
+        int q = (p - k + PAGE_COUNT * 2) % PAGE_COUNT;
+        if (ui_page_visible(q)) return q;
+    }
+    return p;
+}
+
 /* ---------------- settings rows ---------------- */
 
-static const int k_skin[SKIN_COUNT] = {S_SKIN_METRO, S_SKIN_RETRO, S_SKIN_MINIMAL};
+static const int k_skin[SKIN_COUNT] = {S_SKIN_METRO, S_SKIN_RETRO, S_SKIN_MINIMAL, S_SKIN_WINAMP};
 static const int k_orient[3] = {S_ORIENT_LAND, S_ORIENT_PORT, S_ORIENT_FLIP};
 static const int k_accent[6] = {S_ACC0, S_ACC1, S_ACC2, S_ACC3, S_ACC4, S_ACC5};
-static const int k_labels[NSET] = {S_L_STYLE, S_L_THEME, S_L_ACCENT, S_L_ORIENT, S_L_SCREEN_OFF,
-                                   S_L_ALWAYS_ON, S_L_PIXEL, S_L_FPS, S_L_LANGUAGE, S_L_ABOUT};
+static const int k_main[NSET_MAIN] = {S_L_STYLE, S_L_THEME, S_L_ACCENT, S_L_ORIENT, S_L_SCREEN_OFF,
+                                      S_L_ALWAYS_ON, S_L_PIXEL, S_L_FPS, S_L_LANGUAGE, S_L_EQ, S_L_ENH, S_L_POWER, S_L_STATS, S_L_ABOUT};
+static const int k_enh[5] = {S_L_ENH, S_ENH_BASS, S_ENH_WIDTH, S_ENH_CLARITY, S_ENH_GAIN};
+static const int k_preset[13] = {S_EQ_FLAT, S_EQ_POP, S_EQ_ROCK, S_EQ_JAZZ, S_EQ_CLASSICAL, S_EQ_DANCE,
+                                 S_EQ_HIPHOP, S_EQ_ACOUSTIC, S_EQ_BASS, S_EQ_VOCAL, S_EQ_USER1, S_EQ_USER2, S_EQ_CUSTOM};
+static const char *const k_hz[10] = {"31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"};
+#define EQ_ROWS 14
+#define ENH_ROWS 5
 
-const char *set_label(int i) { return i >= 0 && i < NSET ? tr(k_labels[i]) : ""; }
-int set_is_toggle(int i) { return i == 5 || i == 6; }
-int set_toggle_on(int i) { return i == 5 ? cfg.always_on : i == 6 ? cfg.pixel_shift : 0; }
+static const char *preset_name(int p) { return tr(k_preset[p >= 0 && p <= 12 ? p : 12]); }
 
-void set_value(int i, char *b, int m) {
+int set_count(int page) {
+    if (page == PAGE_RADIO) return radio_row_count();
+    return ui.set_mode == 1 ? EQ_ROWS : ui.set_mode == 2 ? ENH_ROWS : NSET_MAIN;
+}
+
+const char *set_label(int page, int i) {
+    if (page == PAGE_RADIO) return radio_row_text(i);
+    if (ui.set_mode == 1) {
+        if (i == 0) return tr(S_L_EQ);
+        if (i == 1) return tr(S_EQ_PRESET);
+        if (i >= 2 && i < 12) return k_hz[i - 2];
+        if (i == 12) return tr(S_SAVE_U1);
+        return tr(S_SAVE_U2);
+    }
+    if (ui.set_mode == 2) return i >= 0 && i < ENH_ROWS ? tr(k_enh[i]) : "";
+    return i >= 0 && i < NSET_MAIN ? tr(k_main[i]) : "";
+}
+
+int set_is_toggle(int page, int i) {
+    if (page == PAGE_RADIO) return 0;
+    if (ui.set_mode) return i == 0;
+    return i == 5 || i == 6 || i == 11;
+}
+
+int set_toggle_on(int page, int i) {
+    if (page == PAGE_RADIO) return 0;
+    if (ui.set_mode == 1) return cfg.eq_on;
+    if (ui.set_mode == 2) return cfg.enh_on;
+    return i == 5 ? cfg.always_on : i == 6 ? cfg.pixel_shift : i == 11 ? cfg.power_save : 0;
+}
+
+void set_value(int page, int i, char *b, int m) {
+    if (page == PAGE_RADIO) {
+        radio_row_value(i, b, m);
+        return;
+    }
+    if (ui.set_mode == 1) {
+        if (i == 0) snprintf(b, m, "%s", tr(cfg.eq_on ? S_ON : S_OFF));
+        else if (i == 1) snprintf(b, m, "%s", preset_name(cfg.eq_preset));
+        else if (i >= 2 && i < 12) snprintf(b, m, "%+d dB", cfg.eq_band[i - 2]);
+        else b[0] = 0;
+        return;
+    }
+    if (ui.set_mode == 2) {
+        switch (i) {
+        case 0: snprintf(b, m, "%s", tr(cfg.enh_on ? S_ON : S_OFF)); break;
+        case 1: snprintf(b, m, "%d / 10", cfg.enh_bass); break;
+        case 2: snprintf(b, m, "%d %%", cfg.enh_width); break;
+        case 3: snprintf(b, m, "%d / 10", cfg.enh_clarity); break;
+        default: snprintf(b, m, "%+d dB", cfg.enh_gain); break;
+        }
+        return;
+    }
     switch (i) {
     case 0: snprintf(b, m, "%s", tr(k_skin[cfg.skin])); break;
     case 1: snprintf(b, m, "%s", tr(cfg.dark ? S_DARK : S_LIGHT)); break;
@@ -71,6 +147,17 @@ void set_value(int i, char *b, int m) {
     case 6: snprintf(b, m, "%s", tr(cfg.pixel_shift ? S_ON : S_OFF)); break;
     case 7: snprintf(b, m, "%s", tr(cfg.fps60 ? S_FPS60 : S_FPS30)); break;
     case 8: snprintf(b, m, "%s", lang_name(cfg.lang)); break;
+    case 9: snprintf(b, m, "%s", preset_name(cfg.eq_preset)); break;
+    case 10: snprintf(b, m, "%s", tr(cfg.enh_on ? S_ON : S_OFF)); break;
+    case 11: snprintf(b, m, "%s", tr(cfg.power_save ? S_ON : S_OFF)); break;
+    case 12: {
+        int plays = 0;
+        double secs = 0;
+        stats_totals(&plays, &secs);
+        int t = (int)secs;
+        snprintf(b, m, tr(S_STATS_FMT), plays, t / 3600, t / 60 % 60);
+        break;
+    }
     default: snprintf(b, m, "%s", tr(S_ABOUT)); break;
     }
 }

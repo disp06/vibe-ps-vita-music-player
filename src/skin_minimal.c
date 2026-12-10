@@ -160,22 +160,23 @@ static void page_library(void) {
     ui_hit(W - 50, my, 50, mini, ACT_NEXT, 0);
 }
 
-static void page_settings(void) {
+static void page_settings(int page) {
     float W = ui.W, H = ui.H, oy = g_oy;
     float x = 32, ly = 84 + oy, lh = H - ly - 8, rh = ui.land ? 50 : 72;
+    int n = set_count(page);
     ui_list_area(0, ly, W, lh, rh);
     gfx_clip(0, ly, W, lh);
-    for (int i = 0; i < NSET; i++) {
+    for (int i = 0; i < n; i++) {
         float y = ly + i * rh - ui.set_scroll;
         if (y + rh < ly || y > ly + lh) continue;
         int sel = i == ui.set_sel;
         if (sel) { gfx_rect(0, y, W, rh, A(cfg.dark ? col_hex(0x141414) : col_hex(0xE8E8E5))); gfx_rect(0, y, 4, rh, A(ACC())); }
         char v[96];
-        set_value(i, v, sizeof v);
+        set_value(page, i, v, sizeof v);
         float ty = ui.land ? y + (rh - 22) / 2 : y + 12;
-        font_draw(FONT_REGULAR, 19, x, ty, A(FG()), set_label(i));
-        if (set_is_toggle(i)) {
-            int on = set_toggle_on(i);
+        font_draw_fit(FONT_REGULAR, 19, x, ty, W - 2 * x - 60, A(FG()), set_label(page, i));
+        if (set_is_toggle(page, i)) {
+            int on = set_toggle_on(page, i);
             float sx = W - x - 52, sy = y + rh / 2 - 14;
             pill(sx, sy, 52, 28, A(on ? ACC() : LINE()));
             gfx_circle(on ? sx + 38 : sx + 14, sy + 14, 11, A(RGB(255, 255, 255)));
@@ -184,19 +185,25 @@ static void page_settings(void) {
         gfx_rect(x, y + rh - 1, W - 2 * x, 1, A(LINE()));
     }
     gfx_noclip();
+    float total = n * rh;
+    if (total > lh) {
+        float th = lh * lh / total, tp = ly + (lh - th) * ui_clamp(ui.set_scroll / (total - lh), 0, 1);
+        gfx_rect(W - 6, tp, 3, th, A(SUB()));
+    }
 }
 
 static void draw_page(int p) {
     if (p == PAGE_PLAYING) page_playing();
     else if (p == PAGE_LIBRARY) page_library();
-    else page_settings();
+    else page_settings(p);
 }
 
 static void header(void) {
-    const char *t[3] = {tr(S_NOW_PLAYING), tr(S_LIBRARY), tr(S_SETTINGS_CAP)};
+    const char *t[4] = {tr(S_NOW_PLAYING), tr(S_LIBRARY), tr(S_RADIO_CAP), tr(S_SETTINGS_CAP)};
     float x = 32, y = 26;
-    float tx[3], tw[3];
-    for (int i = 0; i < 3; i++) {
+    float tx[4], tw[4];
+    for (int i = 0; i < 4; i++) {
+        if (!ui_page_visible(i)) continue;
         tw[i] = font_width(FONT_REGULAR, 18, t[i]);
         tx[i] = x;
         font_draw(FONT_REGULAR, 18, x, y, ui.page == i ? FG() : SUB(), t[i]);

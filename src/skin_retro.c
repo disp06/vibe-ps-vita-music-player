@@ -87,6 +87,9 @@ static void reel(float cx, float cy, float r, float pack, float ang) {
     }
 }
 
+/* tracks alternate sides: odd tracks side A, even tracks side B */
+static int side_b(void) { return !(ui.ps.track_id & 1); }
+
 /* Cassette drawn upside-down, the way it sits in a real deck: exposed tape,
  * guide rollers and the play head run along the TOP edge, reels below. */
 static void tape_deck(float x, float y, float w, float h) {
@@ -95,8 +98,11 @@ static void tape_deck(float x, float y, float w, float h) {
     float cy = y + h - r - 6;          /* reel centres */
     float lx = x + w * 0.2f, rx = x + w * 0.8f;
     float p = ui_progress();
+    int b = side_b();
     float pmin = r * 0.34f, pmax = r * 0.9f;
-    float pl = pmin + (pmax - pmin) * sqrtf(1 - p), pr = pmin + (pmax - pmin) * sqrtf(p);
+    /* side A: tape runs left to right, the left pack empties; side B: the reverse */
+    float pl = pmin + (pmax - pmin) * (b ? sqrtf(p) : sqrtf(1 - p));
+    float pr = pmin + (pmax - pmin) * (b ? sqrtf(1 - p) : sqrtf(p));
     reel(lx, cy, r, pl, g_reel);
     reel(rx, cy, r, pr, g_reel * 1.07f);
     uint32_t ln = LN();
@@ -120,7 +126,7 @@ static void tape_deck(float x, float y, float w, float h) {
         float tx = sx0 + (sx1 - sx0) * i / 24;
         gfx_rect(tx, sy - (i % 6 == 0 ? 8 : 4), 1, i % 6 == 0 ? 16 : 8, DIM());
     }
-    float ix = sx0 + (sx1 - sx0) * p;
+    float ix = sx0 + (sx1 - sx0) * (b ? 1 - p : p);
     gfx_rect(ix - 1.5f, sy - 16, 3, 32, ACC());
     /* shell outline (now below the reels) */
     gfx_line(lx + r * 0.95f, cy + r * 0.92f, mx - 12, y + h - 2, 1, DIM());
@@ -354,14 +360,15 @@ static void page_files(void) {
     }
 }
 
-static void page_sys(void) {
+static void page_sys(int page) {
     float W = ui.W, H = ui.H;
     float x = 24, y = 58, w = W - 48, h = H - 46 - y;
-    panel(x, y, w, h, tr(S_RET_CONFIG));
+    panel(x, y, w, h, tr(page == PAGE_RADIO ? S_RET_STATIONS : S_RET_CONFIG));
     float ly = y + 34, lh = h - 44, rh = ui.land ? 46 : 74;
+    int n = set_count(page);
     ui_list_area(x, ly, w, lh, rh);
     gfx_clip(x + 2, ly, w - 4, lh);
-    for (int i = 0; i < NSET; i++) {
+    for (int i = 0; i < n; i++) {
         float ry = ly + i * rh - ui.set_scroll;
         if (ry + rh < ly || ry > ly + lh) continue;
         int sel = i == ui.set_sel;
@@ -369,9 +376,9 @@ static void page_sys(void) {
         char lab[64], v[96], vv[110];
         snprintf(lab, sizeof lab, "%02d  ", i + 1);
         int k = strlen(lab);
-        for (const char *p = set_label(i); *p && k < 60; p++) lab[k++] = *p >= 'a' && *p <= 'z' ? *p - 32 : *p;
+        for (const char *p = set_label(page, i); *p && k < 60; p++) lab[k++] = *p >= 'a' && *p <= 'z' ? *p - 32 : *p;
         lab[k] = 0;
-        set_value(i, v, sizeof v);
+        set_value(page, i, v, sizeof v);
         for (char *p = v; *p; p++) if (*p >= 'a' && *p <= 'z') *p -= 32;
         snprintf(vv, sizeof vv, "[ %s ]", v);
         float ty = ui.land ? ry + 13 : ry + 10;
@@ -386,12 +393,18 @@ static void page_sys(void) {
         }
     }
     gfx_noclip();
+    float total = n * rh;
+    if (total > lh) {
+        float rx = x + w - 8, th = lh * lh / total, tp = ly + (lh - th) * ui_clamp(ui.set_scroll / (total - lh), 0, 1);
+        gfx_rect(rx, ly, 2, lh, FAINT());
+        gfx_rect(rx - 2, tp, 6, th, LN());
+    }
 }
 
 static void draw_page(int p) {
     if (p == PAGE_PLAYING) page_deck();
     else if (p == PAGE_LIBRARY) page_files();
-    else page_sys();
+    else page_sys(p);
 }
 
 static void chrome(void) {
@@ -408,14 +421,16 @@ static void chrome(void) {
         gfx_rect(W - 12 - (i % 4 ? 5 : 9), ty, i % 4 ? 5 : 9, 1, DIM());
     }
     /* top bar: tabs double as page navigation */
-    const char *tabs[3] = {tr(S_RET_DECK), tr(S_RET_FILES), tr(S_RET_SYS)};
+    const char *tabs[4] = {tr(S_RET_DECK), tr(S_RET_FILES), tr(S_RET_RADIO), tr(S_RET_SYS)};
     float tx = ui.land ? 300 : 24, ty = 20, tw = ui.land ? 92 : 80;
     if (ui.land) {
         label(26, 24, "VIBE // AUDIO DECK", LN());
         gfx_circle(18 + 2, 31, 3, ui_playing() && fmodf((float)ui.t, 1.0f) < 0.6f ? HOT() : FAINT());
     }
-    for (int i = 0; i < 3; i++) {
-        float bx = tx + i * (tw + 6);
+    int slot = 0;
+    for (int i = 0; i < 4; i++) {
+        if (!ui_page_visible(i)) continue;
+        float bx = tx + slot++ * (tw + 6);
         int on = ui.page == i;
         if (on) gfx_rect(bx, ty, tw, 24, LN());
         else gfx_frame(bx, ty, tw, 24, 1, DIM());
@@ -444,7 +459,7 @@ static void chrome(void) {
 }
 
 static void r_draw(UI *u) {
-    if (ui_playing()) g_reel -= ui.dt * 2.4f;
+    if (ui_playing()) g_reel += (side_b() ? 1 : -1) * ui.dt * 2.4f;
     g_sweep += ui.dt * 1.6f;
     chrome();
     float e = ui_ease(ui.page_t);

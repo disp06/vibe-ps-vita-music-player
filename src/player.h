@@ -1,6 +1,7 @@
 #ifndef VIBE_PLAYER_H
 #define VIBE_PLAYER_H
 #include <stdint.h>
+#include "dsp.h"
 
 enum { PS_STOPPED = 0, PS_PLAYING = 1, PS_PAUSED = 2 };
 enum { REPEAT_OFF = 0, REPEAT_ONE = 1, REPEAT_ALL = 2 };
@@ -20,7 +21,10 @@ typedef struct {
 
 int player_init(void);
 void player_shutdown(void);
-void player_play_list(char **paths, int n, int start); /* copies the list */
+/* copies the lists; names (may be NULL) are shown for streams without tags */
+void player_play_list(char **paths, char **names, int n, int start);
+void player_set_dsp(const DspParams *p);   /* equalizer and enhancer settings */
+int player_take_error(void);               /* 1 once after a track failed to open */
 void player_toggle(void);
 void player_stop(void);
 void player_next(void);

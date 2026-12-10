@@ -13,7 +13,10 @@ include("${VITASDK}/share/vita.cmake" REQUIRED)
 
 set(VITA_APP_NAME "Vibe")
 set(VITA_TITLEID  "VIBE00001")
-set(VITA_VERSION  "01.01")
+if(NOT DEFINED VIBE_VERSION)
+  set(VIBE_VERSION "01.20")
+endif()
+set(VITA_VERSION "${VIBE_VERSION}")
 # ATTRIBUTE: 0x8000 no communication zone, 0x8 keep running when deactivated
 # (background audio), 0x80000 no system suspend (power button blanks instead)
 set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d PARENTAL_LEVEL=1 -d ATTRIBUTE=0x88008")
@@ -23,15 +26,18 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -ffast-math -Wall -Wno-unused-parameter 
 
 add_executable(vibe
   src/main_vita.c src/app.c src/ui.c src/font.c src/shape.c src/i18n.c src/gfx_common.c src/gfx_vita.c
-  src/skin_metro.c src/skin_retro.c src/skin_minimal.c
-  src/player.c src/decoder.c src/dec_mp3.c src/dec_ogg.c src/dec_flac.c src/dec_wav.c
+  src/skin_metro.c src/skin_retro.c src/skin_minimal.c src/skin_winamp.c
+  src/player.c src/decoder.c src/dec_mp3.c src/dec_ogg.c src/dec_flac.c src/dec_wav.c src/dec_stream.c src/dec_hls.c
+  src/aac.c src/ts.c src/display_state.c src/stats.c
+  src/dsp.c src/radio.c src/kbd.c src/net_vita.c
   src/sys_vita.c src/config.c src/browser.c)
 
 target_link_libraries(vibe
-  vita2d freetype png jpeg z bz2 mpg123 vorbisfile vorbis ogg FLAC m
+  vita2d freetype png jpeg z bz2 mpg123 faad vorbisfile vorbis ogg FLAC m
   SceDisplay_stub SceGxm_stub SceCtrl_stub SceTouch_stub SceAudio_stub ScePower_stub
   SceSysmodule_stub SceCommonDialog_stub SceAppUtil_stub SceAppMgr_stub SceRtc_stub
-  SceShellSvc_stub SceKernelDmacMgr_stub SceIofilemgr_stub)
+  SceShellSvc_stub SceKernelDmacMgr_stub SceIofilemgr_stub
+  SceNet_stub SceNetCtl_stub SceHttp_stub)
 
 vita_create_self(eboot.bin vibe UNSAFE STRIPPED REL_OPTIMIZE)
 vita_create_vpk(vibe.vpk ${VITA_TITLEID} eboot.bin

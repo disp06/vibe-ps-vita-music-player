@@ -117,7 +117,7 @@ static void appbar(void) {
 }
 
 static const char *title_of(int page) {
-    return tr(page == PAGE_PLAYING ? S_LIVE : page == PAGE_LIBRARY ? S_COLLECTION : S_SETTINGS);
+    return tr(page == PAGE_PLAYING ? S_LIVE : page == PAGE_LIBRARY ? S_COLLECTION : page == PAGE_RADIO ? S_RADIO_TAB : S_SETTINGS);
 }
 
 static float pivot_title(int page) {
@@ -125,8 +125,8 @@ static float pivot_title(int page) {
     float x = 24 + g_ox;
     float w = font_draw(FONT_LIGHT, px, x, y, A(FG()), title_of(page));
     /* the next pivot peeks in, dimmed, like a real pivot control */
-    font_draw(FONT_LIGHT, px, x + w + 36, y, A(col_alpha(SUB(), 0.45f)), title_of((page + 1) % PAGE_COUNT));
-    ui_hit(x + w + 20, y, 300, px * 1.2f, ACT_PAGE, (page + 1) % PAGE_COUNT);
+    font_draw(FONT_LIGHT, px, x + w + 36, y, A(col_alpha(SUB(), 0.45f)), title_of(ui_next_page(page)));
+    ui_hit(x + w + 20, y, 300, px * 1.2f, ACT_PAGE, ui_next_page(page));
     return y + px * 1.36f;
 }
 
@@ -276,35 +276,41 @@ static void wp_switch(float x, float y, int on) {
     gfx_rect(x + (on ? w - 22 : 0), y - 2, 22, h + 4, A(FG()));
 }
 
-static void page_settings(void) {
-    float top = pivot_title(PAGE_SETTINGS);
+static void page_settings(int page) {
+    float top = pivot_title(page);
     float bar = ui.land ? 54 : 62;
     float ly = top, lh = ui.H - bar - ly - 4;
     float rh = ui.land ? 64 : 84;
     float x = 28 + g_ox;
+    int n = set_count(page);
     ui_list_area(0, ly, ui.W, lh, rh);
     gfx_clip(0, ly, ui.W, lh);
-    for (int i = 0; i < NSET; i++) {
+    for (int i = 0; i < n; i++) {
         float y = ly + i * rh - ui.set_scroll;
         if (y + rh < ly || y > ly + lh) continue;
         char v[96];
-        set_value(i, v, sizeof v);
+        set_value(page, i, v, sizeof v);
         int sel = i == ui.set_sel;
-        font_draw(FONT_LIGHT, ui.land ? 28 : 32, x, y, A(sel ? ACC() : FG()), set_label(i));
-        if (set_is_toggle(i)) {
-            font_draw(FONT_REGULAR, 18, x, y + (ui.land ? 36 : 42), A(SUB()), tr(set_toggle_on(i) ? S_ON : S_OFF));
-            wp_switch(ui.W - 110 + g_ox, y + 10, set_toggle_on(i));
+        font_draw_fit(FONT_LIGHT, ui.land ? 28 : 32, x, y, ui.W - x - 40, A(sel ? ACC() : FG()), set_label(page, i));
+        if (set_is_toggle(page, i)) {
+            font_draw(FONT_REGULAR, 18, x, y + (ui.land ? 36 : 42), A(SUB()), tr(set_toggle_on(page, i) ? S_ON : S_OFF));
+            wp_switch(ui.W - 110 + g_ox, y + 10, set_toggle_on(page, i));
         } else {
             font_draw_fit(FONT_REGULAR, 18, x, y + (ui.land ? 36 : 42), ui.W - 60, A(SUB()), v);
         }
     }
     gfx_noclip();
+    float total = n * rh;
+    if (total > lh) {
+        float th = lh * lh / total, tp = ly + (lh - th) * ui_clamp(ui.set_scroll / (total - lh), 0, 1);
+        gfx_rect(ui.W - 6, tp, 3, th, A(SUB()));
+    }
 }
 
 static void draw_page(int p) {
     if (p == PAGE_PLAYING) page_playing();
     else if (p == PAGE_LIBRARY) page_library();
-    else page_settings();
+    else page_settings(p);
 }
 
 static void m_draw(UI *u) {

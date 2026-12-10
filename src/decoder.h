@@ -20,13 +20,16 @@ typedef struct Decoder {
     int (*seek)(struct Decoder *d, int64_t frame);
     void (*close)(struct Decoder *d);
     void *priv;
+    /* streams only: new in-stream title (ICY), returns 1 when there is one */
+    int (*meta)(struct Decoder *d, char *title, int max);
 } Decoder;
 
-/* picks a decoder by extension; returns 0 on unsupported */
+/* picks a decoder by extension (or stream URL); returns 0 on unsupported */
 int decoder_for(const char *path, Decoder *d);
 int decoder_supported(const char *name);
+int decoder_is_url(const char *path);
 
-extern const Decoder dec_mp3, dec_ogg, dec_flac, dec_wav;
+extern const Decoder dec_mp3, dec_ogg, dec_flac, dec_wav, dec_stream, dec_hls;
 
 void ti_set(char *dst, const char *src, int max);
 void ti_vorbis_comment(TrackInfo *ti, const char *entry, int len);
