@@ -230,6 +230,10 @@ void sys_sample(int *model, int *revision, int *temp, float *cpu, float *heap) {
     *heap = mallinfo().uordblks / 1048576.f;
     *temp = scePowerGetBatteryTemp();
     *model = sceKernelGetModel();
+#ifdef VIBE_NO_PSCODE
+    *revision = -1;
+#else
     ScePsCode code = {0};
     *revision = _vshSblAimgrGetPscode(&code) < 0 ? -1 : code.product_sub_code;
+#endif
 }

@@ -125,6 +125,8 @@ Settings live in `ux0:data/Vibe/config.txt`.
 
 ## Building
 
+The published 1.45 VPK uses VitaSDK nightly-softfp with the product revision API. On older SDKs without `_vshSblAimgrGetPscode`, builds from main show `--` for the optional revision field. The model family still comes from `sceKernelGetModel`.
+
 ```sh
 export VITASDK=/usr/local/vitasdk   # VitaSDK 2026.08 channel
 vdpm install libvita2d mpg123 libvorbis libogg flac libpng zlib freetype libjpeg-turbo bzip2

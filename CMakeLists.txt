@@ -33,9 +33,19 @@ add_executable(vibe
   src/dsp.c src/kbd.c
   src/sys_vita.c src/config.c src/browser.c)
 
+# Older VitaSDK images do not expose the optional product revision query.
+# Keep the model family and other engineering readouts on those builds.
+file(STRINGS "${VITASDK}/arm-vita-eabi/include/psp2/vshbridge.h" VIBE_PSCODE
+     REGEX "_vshSblAimgrGetPscode[(]")
+if(VIBE_PSCODE)
+  target_link_libraries(vibe SceVshBridge_stub_weak)
+else()
+  target_compile_definitions(vibe PRIVATE VIBE_NO_PSCODE)
+endif()
+
 target_link_libraries(vibe
   vita2d freetype png jpeg z bz2 mpg123 vorbisfile vorbis ogg FLAC m
-  SceSysmem_stub SceAVConfig_stub SceRegistryMgr_stub SceVshBridge_stub_weak SceDisplay_stub SceGxm_stub SceCtrl_stub SceTouch_stub SceAudio_stub ScePower_stub
+  SceSysmem_stub SceAVConfig_stub SceRegistryMgr_stub SceDisplay_stub SceGxm_stub SceCtrl_stub SceTouch_stub SceAudio_stub ScePower_stub
   SceSysmodule_stub SceCommonDialog_stub SceAppUtil_stub SceAppMgr_stub SceRtc_stub
   SceShellSvc_stub SceKernelDmacMgr_stub SceIofilemgr_stub)
 
