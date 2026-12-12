@@ -65,6 +65,8 @@ int main(void) {
     app_init(DATA_DIR);
 
     unsigned prev_raw = 0;
+    int blanked = 0;
+    float dark_elapsed = 0;
     int prev_touch = 0;
     int swallow = 0; /* input that woke the screen is not passed on */
     double last = sys_time();
@@ -78,26 +80,29 @@ int main(void) {
         if (dt > 0.25f) dt = 0.25f;
         last = now;
 
-        SceCtrlData pad;
-        memset(&pad, 0, sizeof pad);
-        sceCtrlPeekBufferPositive(0, &pad, 1);
-        SceTouchData td;
-        memset(&td, 0, sizeof td);
-        sceTouchPeek(SCE_TOUCH_PORT_FRONT, &td, 1);
-        unsigned raw = pad.buttons;
+        int playing = ui.ps.status == PS_PLAYING;
+        sys_tick(playing, 0, cfg.always_on);
+        int requested = sys_take_wake();
+        SceCtrlData pad = {0};
+        unsigned raw = prev_raw;
+        if (sceCtrlPeekBufferPositive(0, &pad, 1) > 0) raw = pad.buttons;
         unsigned raw_down = raw & ~prev_raw;
-        int touching = td.reportNum > 0;
-        int any = raw_down || (touching && !prev_touch);
         prev_raw = raw;
+        SceTouchData td = {0};
+        sceTouchPeek(SCE_TOUCH_PORT_FRONT, &td, 1);
+        int touching = td.reportNum > 0;
+        int blind = !sys_screen_on() && sys_foreground() && !swallow && cfg.soff_on;
+        unsigned dmap = map_buttons(raw_down, cfg.orient, sys_enter_is_cross());
+        unsigned unbound = app_pocket_input(dmap, blind, now);
+        int any = requested || (sys_foreground() && (unbound || (touching && !prev_touch)));
         prev_touch = touching;
 
-        int playing = ui.ps.status == PS_PLAYING;
-
         /* display policy: see display_state.c */
-        int want = ds_update(now, sys_screen_on(), any || (playing && !was_playing), playing, sys_foreground(),
+        int want = ds_update(now, sys_screen_on(), any || (sys_screen_on() && playing && !was_playing), playing, sys_foreground(),
                              cfg.always_on ? 0 : cfg.screen_off, now - ui.toast_t <= 2);
         if (want && !sys_screen_on()) {
-            sys_screen(1);
+            app_screen_wake();
+            blanked = 0;
             sys_perf(PERF_UI);
             swallow = 1;
         } else if (!want && sys_screen_on()) {
@@ -115,10 +120,6 @@ int main(void) {
                 in.touch = 1;
                 map_touch(td.report[0].x / 2.0f, td.report[0].y / 2.0f, cfg.orient, &in.tx, &in.ty);
             }
-        } else if (!sys_visible()) {
-            /* background / screen off: L/R still skip tracks */
-            unsigned d = map_buttons(raw_down, cfg.orient, 1);
-            if (sys_foreground() && !swallow) { if (d & B_L) player_prev(); if (d & B_R) player_next(); }
         }
 
         if (!sys_visible()) {
@@ -129,15 +130,30 @@ int main(void) {
             if (any) screen_off_t = now;
             int save = cfg.power_save && playing && now - screen_off_t > POWER_SAVE_DELAY;
             sys_perf(save ? PERF_SAVE : PERF_ECO);
-            app_update(dt, now);
-            sceKernelDelayThread(50 * 1000);
+            dark_elapsed += dt;
+            if (dark_elapsed >= .05f || dmap) {
+                app_update(dark_elapsed, now);
+                dark_elapsed = 0;
+            }
+            if (sys_foreground() && cfg.soff_on && !blanked) {
+                gfx_begin(RGB(0,0,0));
+                gfx_end();
+                blanked = 1;
+            }
+            sceKernelDelayThread(sys_foreground() && cfg.soff_on ? 10000 : 50000);
             was_playing = playing;
             continue;
         }
         screen_off_t = -1;
+        dt += dark_elapsed;
+        dark_elapsed = 0;
         was_playing = playing;
 
         app_input(&in);
+        if (!sys_screen_on()) {
+            was_playing = playing;
+            continue;
+        }
         app_update(dt, now);
         int busy = app_busy_anim();
         sys_perf(busy ? PERF_UI : PERF_IDLE);

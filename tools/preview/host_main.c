@@ -23,11 +23,14 @@ void player_set_dsp(const DspParams *p) {}
 int player_take_error(void) { return 0; }
 void player_toggle(void) {}
 void player_stop(void) {}
-void player_next(void) {}
+static int next_count, prev_count;
+void player_next(void) { next_count++; }
 void player_prev(void) {}
+void player_prev_track(void) { prev_count++; }
 void player_seek(double s) {}
 void player_set_shuffle(int on) { fake.shuffle = on; }
 void player_set_repeat(int m) { fake.repeat = m; }
+void player_set_gapless(int on) {}
 void player_get(PlayerState *st) { *st = fake; }
 int player_take_cover(uint8_t **d, int *n, int *id) {
     if (fake_cover_given) return 0;
@@ -87,6 +90,7 @@ static void render(const char *name, int skin, int page, int orient, int dark, d
     printf("%s\n", name);
 }
 
+#include "tests.h"
 int main(int argc, char **argv) {
     const char *outdir = argc > 1 ? argv[1] : ".";
     FILE *f = fopen("tools/preview/cover.png", "rb");
@@ -106,29 +110,63 @@ int main(int argc, char **argv) {
     fake.codec = "MP3";
     fake.rate = 44100; fake.channels = 2; fake.bits = 16; fake.bitrate = 320;
     fake.dur = 326.0; fake.repeat = 2; fake.qcount = 8; fake.qindex = 0;
+    if (argc > 1 && !strcmp(argv[1],"--test")) { app_init("/dev/null"); self_test(); return 0; }
     app_init("/tmp");
     cfg.repeat = 2;
     browser_fake(&ui.br, "ux0:/music/Airwave Sessions", k_files, sizeof k_files / sizeof *k_files);
-    static const char *skins[] = {"metro", "retro", "minimal", "winamp"};
-    static const char *pages[] = {"playing", "library", "radio", "settings"};
+    static const char *skins[] = {"metro", "retro", "minimal", "xeno", "tape"};
+    static const char *pages[] = {"playing", "library", "playlists", "settings"};
+    static const char *subs[] = {"settings", "screen", "sound", "controls", "remap", "soff", "dsp"};
+    static const int modes[] = {0, 3, 4, 5, 6, 7, 8};
     char name[512];
     int only = argc > 2 ? atoi(argv[2]) : -1;
-    for (int s = 0; s < SKIN_COUNT; s++) {
+    for (int s = 0; s <= SKIN_COUNT; s++) {
         if (only >= 0 && s != only) continue;
+        cfg.tape = s == SKIN_COUNT;
+        if (s == SKIN_XENO) {
+            for (int o=0;o<2;o++) {
+                for (int v=0;v<8;v++) {
+                    cfg.visual = v%6;
+                    ui.locked = v==6;
+                    ui.engineering = v==7;
+                    snprintf(name,sizeof name,"%s/scope%d_%d.png",outdir,o,v);
+                    render(name,s,PAGE_PLAYING,o,1,3.0);
+                }
+            }
+            ui.locked = ui.engineering = cfg.visual = 0;
+        }
         for (int o = 0; o < 2; o++)
             for (int p = 0; p < PAGE_COUNT; p++) {
                 snprintf(name, sizeof name, "%s/%s_%s_%s_dark.png", outdir, skins[s], o ? "portrait" : "landscape", pages[p]);
-                render(name, s, p, o, 1, 3.0);
+                render(name, s % SKIN_COUNT, p, o, 1, 3.0);
             }
+        /* the reworked settings sub lists */
+        for (int m = 1; m < 7; m++) {
+            cfg.skin = s % SKIN_COUNT; app_test_set_skin(); app_set_orientation(0);
+            ui.page = ui.prev_page = PAGE_SETTINGS;
+            ui.page_t = 1; ui.list_t = -10; ui.track_t = -10; ui.toast_t = -10;
+            ui.set_mode = modes[m]; ui.set_sel = 0; ui.set_scroll = 0; ui.capture = -1;
+            fake_t = 3.0;
+            for (int i = 0; i < 40; i++) app_update(1 / 30.0f, 3.0 - 1.3 + i / 30.0);
+            snprintf(name, sizeof name, "%s/%s_landscape_%s_dark.png", outdir, skins[s], subs[m]);
+            fake.pos = 128.4 + 3.0;
+            ui.pos_smooth = fake.pos;
+            gfx_host_out = name;
+            gfx_begin(0xFF000000);
+            app_draw();
+            gfx_end();
+            printf("%s\n", name);
+            ui.set_mode = 0;
+        }
         /* mid page-transition frame */
-        cfg.skin = s; app_test_set_skin(); app_set_orientation(0);
+        cfg.skin = s % SKIN_COUNT; app_test_set_skin(); app_set_orientation(0);
         ui.prev_page = PAGE_LIBRARY; ui.page = PAGE_PLAYING; ui.page_dir = -1; ui.page_t = 0.45f;
         snprintf(name, sizeof name, "%s/%s_transition.png", outdir, skins[s]);
         gfx_host_out = name; gfx_begin(0xFF000000); app_draw(); gfx_end();
         snprintf(name, sizeof name, "%s/%s_landscape_playing_light.png", outdir, skins[s]);
-        render(name, s, 0, 0, 0, 3.0);
+        render(name, s % SKIN_COUNT, 0, 0, 0, 3.0);
         snprintf(name, sizeof name, "%s/%s_portrait_library_light.png", outdir, skins[s]);
-        render(name, s, 1, 1, 0, 3.0);
+        render(name, s % SKIN_COUNT, 1, 1, 0, 3.0);
     }
     return 0;
 }

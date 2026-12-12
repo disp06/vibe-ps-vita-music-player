@@ -9,6 +9,8 @@
 typedef struct {
     int ver;
     int eq_on;
+    int warmth;
+    int crossfeed, tape, hiss;
     int eq_db[EQ_BANDS];          /* -12..12 */
     int enh_on;
     int bass;                     /* 0..10 */

@@ -1,17 +1,79 @@
 # Changelog
 
-## Unreleased
+## Vibe 1.45 · 12 December 2026
 
-### Added
-- **Classic spectrum analyser in the WinAmp skin**: the right-side window (below the cover in portrait) now draws a Spectralissime-style analyser — LED bars in yellow over a green floor, the dashed −60 dB line, falling peak caps, a dB scale from −10 to −100 on both sides and a log frequency axis (31 Hz to 16 kHz). It renders straight from the live FFT, so it follows the track in real time.
-- **OGG Vorbis radio streams** are supported next to MP3 and AAC; the codec is sniffed from the first bytes of the stream.
-- **Radio stream test rig** for the desktop: `tools/preview/icy_server.py` (a tiny ICY/chunked radio server) and `tools/preview/net_test_host.c` (client test), so stream handling can be exercised without hardware.
+**Install `vibe.vpk` with VitaShell.** This release keeps title ID `VIBE00001` and uses Vita package version `01.45`. Music stays on your storage. Vibe starts in `ux0:music` and also browses `uma0:`.
 
-### Fixed
-- **Internet radio over plain http:// now plays.** The stream is opened on a raw socket and the response is parsed by hand: the `ICY 200 OK` status line that SHOUTcast-style servers send, missing Content-Length and similar quirks no longer abort the connection. This was the reason streams that played fine on a PC were silent in Vibe. Chunked responses are decoded, redirects are followed (including to the playlist path), and https:// streams keep going through sceHttp with certificate checks off.
+**Upgrading from 1.2.0:** This is the local music player build. Playlists replace Radio. HTTP, HLS, MPEG-TS, AAC streaming, the FAAD2 dependency and the WinAmp skin are removed. A saved WinAmp selection opens Retro. Keep the [earlier radio build](https://github.com/disp06/vibe-ps-vita-music-player/releases/tag/v.1.2.0) if you depend on streaming.
 
-### Changed
-- The **Radio tab is visible again** (`RADIO_TAB=1`). The raw-socket fix above addresses the silent-stream bug; hardware testing is still pending, so please report stations that still refuse to play (the toast shows the error code).
+### Skipping tracks with the display off
+
+Open **Settings → Controls → Screen-off controls**. Use **SELECT** or the playback timer to blank the display while Vibe is in the foreground.
+
+| Setting | While the display is dark | When you wake Vibe |
+| --- | --- | --- |
+| Enabled, single press | R advances. L goes directly to the previous track, even after three seconds of playback. Neither key wakes the display. | The lock screen shows the **currently playing track** after any skips, with artist, elapsed time, duration and progress. |
+| Enabled, double press | Press, release and press the same mapped key again within 450 ms. The first tap only arms the action. Both taps leave the display dark. | The same track lock appears. Press **START** or tap the bottom prompt to unlock. |
+| Disabled | Screen-off bindings are inactive. Vibe requests system display-off. | **New in 1.45:** Vibe returns directly to your previous page without showing the track lock or requiring START. |
+
+An unbound key or touch wakes Vibe. The wake input is consumed so it does not also activate a control. PS and power events can show the lock when Vibe receives them or regains focus. The system UI takes priority. This playback lock has no passcode. While locked, the mapped skip keys still work and the track information updates.
+
+Screen-off bindings are independent of normal controls. Assigning the other direction’s key swaps the bindings. With controls enabled, Vibe draws a black frame, polls the pad at roughly 10 ms intervals and requests zero brightness only when it can read the level to restore. The LCD backlight may remain on if brightness control is unavailable. System standby or LiveArea can interrupt input.
+
+### Hidden menus and controls
+
+- **Walkman TPS-L2 (1979)** — In Settings, hold **L + R + SELECT together for three seconds**. Repeat to return to the previous skin. The blue-and-silver deck winds tape between two reels. Their speed changes with elapsed time and spool radius. Play, pause and stop use synthesized two-part mechanical clicks. Turn off the optional tape noise under **Settings → Sound → DSP → TPS-L2 tape hiss**.
+- **Wolfson DAC Engineering Mode** — In the main Settings list, tap the **Vibe 01.45** version on the About row **10 times**, with no more than two seconds between taps. Tap **Analog Warmth** or press confirm to toggle it. Use Back to exit. The name describes the panel. Vibe neither identifies the installed DAC chip nor writes hardware audio registers.
+- **Xeno visualizers** — Choose **Settings → Screen → Style → Xeno**. Tap the eye or the active visualization to cycle through Iris, Pulse, Fold, Quasar, Tunnel and Lattice. Vibe remembers the selection.
+
+### Hi-Fi playback and DSP
+
+The decoder produces signed 16-bit PCM. The DSP runs in floating point on the decode thread, in this order.
+
+1. **Equalizer.** Ten peaking biquads at 31, 62, 125, 250, 500 Hz and 1, 2, 4, 8, 16 kHz. Each band has ±12 dB adjustment and Q = 1. Flat bands and centers above 45% of the processing rate are skipped. Ten factory presets and two user slots are available.
+2. **Enhancer.** A 100 Hz low shelf adds up to 12 dB of bass. A 7 kHz high shelf adds up to 8 dB of clarity where the sample rate permits. Mid/side width ranges from 0% (mono) through 100% (original width) to 200%. Output gain ranges from −12 to +6 dB.
+3. **Headphone crossfeed.** Enable it under **Settings → Sound → DSP**. Each ear receives 84% direct signal and 16% delayed, low-pass-filtered signal from the opposite channel. The delay rounds 250 µs to 11 frames at 44.1 kHz or 12 at 48 kHz. A one-pole 700 Hz filter rolls off the opposite channel’s treble. The stereo delay uses 512 bytes of sample storage. This is a custom software implementation.
+4. **Analog Warmth.** The asymmetric saturator combines soft compression with an even component that produces a second harmonic. For normalized input x, the compression curve is `x / sqrt(1 + 0.20x²)`. The added term is `0.095x² / (1 + x²)`. An 8 Hz per-channel tracker subtracts the slowly varying offset from that added term, preserving the original bass path.
+5. **Output.** When DSP is active, a soft knee above 0.9 full scale bends peaks toward the 16-bit limit using tanh. With all processing disabled, the DSP stage bypasses the samples. Tape hiss and clicks are mixed separately on the output thread after the playback fade. For clean playback, leave TPS-L2 mode and disable the optional effects.
+
+**Input and output limits.** MP3 uses mpg123, Ogg Vorbis uses libvorbisfile and FLAC uses libFLAC. WAV supports 8/16/24/32-bit PCM and 32-bit float. High-resolution files including 24-bit/192 kHz FLAC can be decoded. Output is stereo 16-bit PCM. Above 48 kHz, Vibe averages groups of samples and reduces the rate by powers of two. For example, 88.2 kHz becomes 44.1 kHz and 192 kHz becomes 48 kHz. High-resolution input does not imply bit-perfect high-resolution output.
+
+**Buffering and transitions.** A 65,536-frame stereo ring holds about 1.37 seconds at 48 kHz. A separate output thread submits 2,048-frame blocks to the Vita BGM port and reopens it after an output failure. Pause and resume use 80 ms ramps. Gapless playback is enabled by default. Automatic advance queues the next song behind the previous tail and skips the normal fade-in. Matching sample rates are preferable because a rate change can require port reconfiguration.
+
+### Engineering readouts
+
+- Model family comes from `sceKernelGetModel`. The revision field is the hexadecimal product sub-code from the platform PS code. Battery temperature is displayed in °C.
+- CPU load uses changes in active-core idle clocks. RAM tracks Vibe’s allocated heap against its 64 MiB budget. The graphs sample about four times per second and hold 72 points, roughly 18 seconds.
+- Bitrate follows the PCM that reaches playback through rate tags stored alongside the ring. MP3 uses frame information, Vorbis uses instantaneous bitrate, FLAC estimates bytes per decoded block and WAV uses the PCM format. Missing readings can show dashes.
+
+### Library, interface and reliability
+
+- Create, rename, delete and reorder playlists. Use **Square** for item actions. Open local M3U/M3U8 files with relative paths and browse CUE albums as individual tracks with titles, performers, seeking and playlist support.
+- Screen, Sound and Controls group the settings. Remap 12 actions, restore defaults, choose landscape or either portrait orientation, and use the 5, 10 or 15 second display timer or disable it. Always On supports pixel shifting.
+- Metro, Retro, Minimal and Xeno share the player controls. Retro alternates cassette sides and winding direction. Metro restores the correct Settings and Playlists titles. Xeno uses a 512-point FFT, 24 logarithmic bands and waveform samples for its visualizations.
+- Fixed a crash when adding a single file to a playlist, muted playback after a pause during track advance, inaccessible mapping menus and the L/R shortcut that bypassed double-press settings. The screen-off path skips visualizer and cover texture work.
+- Settings, playlists and listening statistics are local to `ux0:data/Vibe/` in `config.txt`, `playlists.txt` and `stats.txt`. The new DSP and visualization settings persist.
+
+### Build history since the previous public release
+
+| Vita build | Main changes |
+| --- | --- |
+| 01.40–01.41 | Local playlists and CUE support, settings reorganization, remapping, gapless transitions and playback fixes |
+| 01.42 | Retro reel direction, Metro page titles and controller sampling changes |
+| 01.43 | Crossfeed, TPS-L2, Xeno, direct previous-track selection while dark and double-press routing |
+| 01.44 | Foreground display blanking, playback lock, engineering panel, Analog Warmth, bitrate metering and five additional Xeno views |
+| 01.45 | Wake directly to the previous page when screen-off controls are disabled |
+
+### Verification
+
+The VitaSDK build and archive checks passed. Desktop tests covered both wake settings, remapping, double presses, hidden shortcuts, the visualizer cycle, crossfeed delay and the warmth effect’s second harmonic and DC offset. Hardware-dependent brightness restoration, PS/power event delivery, sensor readings and audio performance still need on-device verification.
+
+**vibe.vpk** · 2,159,919 bytes · SHA-256 `cc0a540a0bfbe80cba80954a106b11f308088dcd0294ddc99474abfc304f40b5`
+
+
+## Development after 1.2.0
+
+[Commit 66fb5cf](https://github.com/disp06/vibe-ps-vita-music-player/commit/66fb5cfacfdc6e6813a01df8b620018716afcccd) added an HTTP radio parser, Ogg streams, desktop stream tests and a WinAmp spectrum analyzer. The local playback build retires these features.
 
 ## 1.2.0 — 10 December 2026
 
@@ -65,3 +127,37 @@
 - Arabic is reordered but lists are still left-aligned.
 - Chinese characters outside GB2312 level 1 render blank, and Chinese GBK ID3v1 tags are not decoded.
 - Script fallback fonts are Regular weight; the Light weight applies to Latin and Cyrillic only.
+
+
+## 1.1.0 · 26 November 2026
+
+### Added
+- **Language selector** in Settings (9 languages: English (default), Русский, Українська, 简体中文, Español, Português, हिन्दी, العربية, Français). The choice is saved as `lang=` in `ux0:data/Vibe/config.txt`.
+- **Text shaping** (`src/shape.c`): Arabic letter joining with lam-alef ligatures, right-to-left run ordering, and Devanagari vowel-sign reordering.
+- **Script fallback fonts** in `assets/fonts/`: Noto Sans SC (GB2312 level 1, 3,755 characters), Noto Sans Devanagari, and Noto Sans Arabic. All are subsets under the SIL OFL, with the licence in `OFL-NotoSans.txt`.
+- **i18n module** (`src/i18n.c`, `src/i18n.h`) with translated UI strings for all skins.
+
+### Changed
+- Settings list now has a language row before "about" (10 rows).
+- Tag text is converted to valid UTF-8: Latin-1 fallback for ID3v1 and RIFF INFO, and truncation respects character boundaries.
+- Device labels (memory card, USB, internal storage) are translated.
+- Retro skin's HUD labels, tabs, and hints are translated. Technical tokens such as SCOPE, CH-A, and KBPS stay in English.
+- README: languages, VPK size (about 2.1 MB), font licences, and source layout.
+- `tools/preview/Makefile`: added `shape.c` and `i18n.c`.
+
+### Fixed
+- **Flicker on track skip (L/R):** the glyph atlas was cleared in the middle of a frame, so text already queued for that frame blinked. Atlas compaction now happens only at frame start.
+- **Cover decode stutter:** cover art for a skipped track is decoded only after skipping settles (0.4 s), so rapid L/R presses no longer trigger repeated JPEG decodes.
+- **Clock on wake:** the CPU clock rises to the UI level as soon as the screen wakes, so the first frames aren't drawn at screen-off clocks.
+- **`ux0:music` not opening:** the browser now tries spelling and case variants, then the exact on-disk name from the device root listing. Errors still show as a toast with the error code.
+
+### Known limitations
+- The flicker, `ux0:music`, and font rendering fixes are not yet confirmed on hardware.
+- Hindi conjunct ligatures are not implemented (no HarfBuzz, to keep the binary small).
+- Arabic is reordered but lists are still left-aligned.
+- Chinese characters outside GB2312 level 1 render blank, and Chinese GBK ID3v1 tags are not decoded.
+- Script fallback fonts are Regular weight; the Light weight applies to Latin and Cyrillic only.
+
+## 1.0.1 · 20 November 2026
+
+[First published build and commit history](https://github.com/disp06/vibe-ps-vita-music-player/commits/v1.0.1).

@@ -117,7 +117,9 @@ static void appbar(void) {
 }
 
 static const char *title_of(int page) {
-    return tr(page == PAGE_PLAYING ? S_LIVE : page == PAGE_LIBRARY ? S_COLLECTION : page == PAGE_RADIO ? S_RADIO_TAB : S_SETTINGS);
+    /* the pivot style is lowercase; settings keeps its own name */
+    return tr(page == PAGE_PLAYING ? S_LIVE : page == PAGE_LIBRARY ? S_COLLECTION
+             : page == PAGE_SETTINGS ? S_SETTINGS : S_MPL);
 }
 
 static float pivot_title(int page) {

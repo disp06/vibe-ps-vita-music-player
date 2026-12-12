@@ -2,7 +2,7 @@
 #define VIBE_KBD_H
 #include "app.h"
 
-enum { KB_NONE, KB_ADD_NAME, KB_ADD_URL, KB_EDIT_NAME, KB_EDIT_URL, KB_M3U_URL, KB_RENAME_FOLDER };
+enum { KB_NONE, KB_PL_NEW, KB_PL_RENAME };
 enum { KB_RES_NONE, KB_RES_DONE, KB_RES_CANCEL };
 
 void kb_open(int purpose, const char *title, const char *initial, int maxlen);

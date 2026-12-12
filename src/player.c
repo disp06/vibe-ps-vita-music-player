@@ -12,7 +12,7 @@
 #include <string.h>
 #include "decoder.h"
 #include "dsp.h"
-#include "net.h"
+#include "cue.h"
 
 #define RING (1 << 16)  /* frames, stereo */
 #define GRAIN 2048
@@ -24,6 +24,9 @@ static SceKernelLwMutexWork g_mtx;
 #define UNLOCK() sceKernelUnlockLwMutex(&g_mtx, 1)
 
 static int16_t g_ring[RING * 2];
+/* Tag buffered PCM so the meter follows playback, not decoder read-ahead. */
+static unsigned short kbps_ring[RING / 128];
+static int output_kbps;
 static unsigned g_rd, g_wr;   /* frame counters */
 static int g_ring_rate = 44100;
 static int g_eof, g_gen, g_track_done;
@@ -38,10 +41,34 @@ static int g_qn, g_qi;
 static int *g_order;
 static int g_shuffle, g_repeat;
 static DspParams g_dsp;
+static int click_pending;
+
+/* Two short spring impacts. The output thread owns the noise generator. */
+static void transport(int16_t *out, int rate, int click, int hiss) {
+    static unsigned seed = 1979;
+    if (!click && !hiss) return;
+    int second = rate / 95, span = rate / 160;
+    for (int i = 0; i < GRAIN; ++i) {
+        int age = i >= second ? i - second : i;
+        int amp = click && age < span ? (span-age)*(i < second ? 4300 : 2100)/span : 0;
+        seed = seed * 1664525u + 1013904223u;
+        int hit = ((int)(seed >> 16) - 32768) * amp / 32768;
+        for (int c = 0; c < 2; ++c) {
+            seed = seed * 1664525u + 1013904223u;
+            int v = out[2*i+c] + hit + (hiss ? (int)(seed >> 27)-16 : 0);
+            out[2*i+c] = v < -32768 ? -32768 : v > 32767 ? 32767 : v;
+        }
+    }
+}
 static int g_open_err;
-/* fades: pause/resume ramp the output gain, and every track starts from silence */
+/* cue virtual tracks: the queue entry is "album.cue#3", the decoder opens the
+ * audio file and playback is limited to the track's time range */
+static double g_start, g_end;   /* seconds; g_end < 0 = until the file ends */
+/* fades: pause/resume ramp the output gain, and every track starts from silence.
+ * gapless joins tracks without the fade-in and opens the next file while the
+ * tail of the current one is still draining out of the ring buffer. */
 #define FADE_TIME 0.08f
-static int g_fade_target = 1, g_pausing;
+static int g_fade_target = 1, g_pausing, g_gapless = 1, g_seam;
 
 static Decoder g_dec;
 static int g_dec_open;
@@ -114,38 +141,62 @@ static void load_folder_cover(const char *path) {
     }
 }
 
-/* called on the decode thread with the lock held */
-static int open_track(int qi) {
+/* called on the decode thread with the lock held.
+ * keep_ring: gapless auto-advance keeps the ring buffer's tail of the previous
+ * track and appends the new one, so the two join without a pause. */
+static int open_track(int qi, int keep_ring) {
     if (g_dec_open) { g_dec.close(&g_dec); g_dec_open = 0; }
     free(g_ti.cover);
     memset(&g_ti, 0, sizeof g_ti);
     if (qi < 0 || qi >= g_qn) return -1;
-    if (!decoder_for(g_q[qi], &g_dec)) return -1;
+    char audio[512], ctitle[256] = "", cartist[256] = "";
+    double cstart = 0, cend = -1;
+    const char *play_path = g_q[qi];
+    int cue = cue_split(g_q[qi], audio, sizeof audio, &cstart, &cend,
+                        ctitle, sizeof ctitle, cartist, sizeof cartist);
+    if (cue && !audio[0]) return -1;
+    if (cue) play_path = audio;
+    if (!decoder_for(play_path, &g_dec)) return -1;
     char name[256] = "";
     if (g_qname && g_qname[qi]) snprintf(name, sizeof name, "%s", g_qname[qi]);
-    int url = decoder_is_url(g_q[qi]);
-    UNLOCK(); /* file I/O and network without blocking the UI */
-    int r = g_dec.open(&g_dec, g_q[qi], &g_ti);
-    if (r == 0 && !g_ti.cover && !url) load_folder_cover(g_q[qi]);
+    UNLOCK(); /* file I/O without blocking the UI */
+    int r = g_dec.open(&g_dec, play_path, &g_ti);
+    if (r == 0 && !g_ti.cover && !cue) load_folder_cover(play_path);
     LOCK();
     if (r != 0) {
-        int e = net_error();
-        g_open_err = e ? e : 1;
+        g_open_err = 1;
         return -1;
     }
     g_dec_open = 1;
+    g_start = cue ? cstart : 0;
+    g_end = cue ? (cend >= 0 ? cend : g_ti.rate ? (double)g_ti.total / g_ti.rate : -1) : -1;
+    if (g_end >= 0 && g_end <= g_start) g_end = g_start + 0.001;
     dsp_reset();
-    if (!g_ti.title[0]) {
+    if (ctitle[0]) snprintf(g_ti.title, sizeof g_ti.title, "%s", ctitle);
+    else if (!g_ti.title[0]) {
         if (name[0]) snprintf(g_ti.title, sizeof g_ti.title, "%s", name);
-        else if (url) snprintf(g_ti.title, sizeof g_ti.title, "%s", "Stream");
-        else stem(g_ti.title, sizeof g_ti.title, g_q[qi]);
+        else stem(g_ti.title, sizeof g_ti.title, play_path);
     }
+    if (cartist[0] && !g_ti.artist[0]) snprintf(g_ti.artist, sizeof g_ti.artist, "%s", cartist);
     g_decim = 1;
     int rate = g_ti.rate;
     while (rate > 48000 && g_decim < 8) { g_decim *= 2; rate /= 2; }
     g_ring_rate = rate;
+    /* a cue virtual track starts in the middle of the audio file */
+    if (g_start > 0) {
+        int64_t f = (int64_t)(g_start * g_ti.rate);
+        UNLOCK();
+        g_dec.seek(&g_dec, f);
+        LOCK();
+    }
     g_qi = qi;
-    g_rd = g_wr = 0;
+    if (keep_ring) {
+        /* the tail of the previous track stays queued in the ring */
+        g_seam = 1;
+    } else {
+        g_rd = g_wr = 0;
+        g_seam = 0;
+    }
     g_base = g_consumed = 0;
     g_eof = 0;
     g_track_done = 0;
@@ -174,22 +225,25 @@ static int next_index(int from_user) {
 static void advance(int from_user) {
     int tries = g_qn;
     int qi = next_index(from_user);
+    /* gapless: an automatic advance appends to the ring so the previous
+     * track's tail plays out while the next file opens */
+    int keep = !from_user && g_gapless;
     while (qi >= 0 && tries-- > 0) {
-        if (open_track(qi) == 0) { g_status = PS_PLAYING; return; }
+        if (open_track(qi, keep) == 0) {
+            /* a pause requested while the file was opening wins over the
+             * advance: stay paused at the new track instead of forcing play
+             * back on (that race used to leave g_fade_target at 0 and mute
+             * every following track) */
+            if (g_status == PS_PAUSED) g_fade_target = 1;
+            else g_status = PS_PLAYING;
+            return;
+        }
         int p = order_pos(qi) + 1;
         if (p >= g_qn) { if (g_repeat == REPEAT_ALL || from_user) p = 0; else break; }
         qi = g_order[p];
     }
     g_status = PS_STOPPED;
     g_rd = g_wr = 0;
-}
-
-/* called with the lock held */
-static void set_icy(const char *t) {
-    if (!strcmp(g_ti.title, t)) return;
-    ti_set(g_ti.title, t, sizeof g_ti.title);
-    if (g_qname && g_qi >= 0 && g_qi < g_qn && g_qname[g_qi]) ti_set(g_ti.artist, g_qname[g_qi], sizeof g_ti.artist);
-    g_track_id++;
 }
 
 static int decode_thread(SceSize a, void *b) {
@@ -200,7 +254,10 @@ static int decode_thread(SceSize a, void *b) {
         if (g_cmd == CMD_LOAD) {
             g_cmd = CMD_NONE;
             int qi = g_cmd_i;
-            if (open_track(qi) == 0) g_status = PS_PLAYING;
+            if (open_track(qi, 0) == 0) {
+                /* a pause requested while the file was opening stays */
+                if (g_status != PS_PAUSED) g_status = PS_PLAYING;
+            }
             else { g_qi = qi; advance(1); }
         } else if (g_cmd == CMD_SEEK) {
             g_cmd = CMD_NONE;
@@ -226,6 +283,11 @@ static int decode_thread(SceSize a, void *b) {
         if (g_track_done) {
             g_track_done = 0;
             advance(0);
+        } else if (g_gapless && g_eof && g_dec_open && g_status == PS_PLAYING) {
+            /* gapless: the ring still holds the previous track's tail, so the
+             * next file can be opened right now - the tracks join without a
+             * pause. repeat-off end of queue still waits for the tail. */
+            if (next_index(0) >= 0) advance(0);
         }
         int busy = g_dec_open && !g_eof && g_status != PS_STOPPED && (RING - (g_wr - g_rd)) >= CHUNK;
         int gen = g_gen;
@@ -233,6 +295,7 @@ static int decode_thread(SceSize a, void *b) {
         int dm = g_decim;
         DspParams dp = g_dsp;
         int rate = g_ring_rate;
+        double cstart = g_start, cend = g_end;
         UNLOCK();
         if (dp.ver != dsp_ver || rate != dsp_rate) {
             dsp_configure(&dp, rate);
@@ -242,9 +305,13 @@ static int decode_thread(SceSize a, void *b) {
         if (!busy) { sceKernelDelayThread(8000); continue; }
 
         int n = g_dec.read(&g_dec, tmp, CHUNK * dm);
-        char icy[256];
-        int has_icy = g_dec.meta && g_dec.meta(&g_dec, icy, sizeof icy);
         int frames = n > 0 ? n / dm : 0;
+        /* a cue track ends before the audio file does */
+        if (cend >= 0 && frames > 0) {
+            int64_t room = (int64_t)((cend - cstart) * rate) - (g_base + g_consumed);
+            if (room <= 0) { n = 0; frames = 0; }
+            else if (frames > room) { frames = (int)room; n = frames * dm; }
+        }
         for (int i = 0; i < frames; i++) {
             int l = 0, r = 0;
             for (int k = 0; k < dm; k++) {
@@ -258,13 +325,14 @@ static int decode_thread(SceSize a, void *b) {
         dsp_process(ob, frames);
         LOCK();
         if (gen != g_gen) { UNLOCK(); continue; } /* seek/load raced us: drop it */
-        if (has_icy) set_icy(icy);
         if (n <= 0) { g_eof = 1; UNLOCK(); continue; }
         for (int i = 0; i < frames; i++) {
             unsigned w = (g_wr + i) & (RING - 1);
             g_ring[w * 2] = ob[i * 2];
             g_ring[w * 2 + 1] = ob[i * 2 + 1];
         }
+        int kbps = g_dec.kbps > 0 ? g_dec.kbps : g_ti.bitrate;
+        for (int j = 0; j < frames; j += 128) kbps_ring[((g_wr+j) & (RING-1))/128] = kbps;
         g_wr += frames;
         UNLOCK();
     }
@@ -277,6 +345,15 @@ static int output_thread(SceSize a, void *b) {
     float fade = 0;
     while (!g_quit) {
         LOCK();
+        int click = click_pending, hiss = g_dsp.tape && g_dsp.hiss;
+        if (click && (g_status != PS_PLAYING || g_cmd == CMD_STOP) && g_port >= 0) {
+            click_pending = 0;
+            UNLOCK();
+            memset(out, 0, sizeof out);
+            transport(out, cur_rate, 1, 0);
+            sceAudioOutOutput(g_port, out);
+            continue;
+        }
         if (g_status != PS_PLAYING) { UNLOCK(); sceKernelDelayThread(10000); continue; }
         unsigned avail = g_wr - g_rd;
         int take = 0;
@@ -284,8 +361,10 @@ static int output_thread(SceSize a, void *b) {
         else if (g_eof && avail > 0) take = avail;
         else if (g_eof && avail == 0 && !g_track_done) { g_track_done = 1; UNLOCK(); sceKernelDelayThread(2000); continue; }
         if (!take) {
-            /* nothing to play: a pause requested now completes without a fade */
-            if (g_pausing) { g_pausing = 0; g_status = PS_PAUSED; }
+            /* nothing to play: a pause requested now completes without a fade,
+             * and the fade target returns to "fade in" so a later advance can
+             * never leave the output permanently muted */
+            if (g_pausing) { g_pausing = 0; g_fade_target = 1; g_status = PS_PAUSED; }
             UNLOCK();
             sceKernelDelayThread(3000);
             continue;
@@ -296,14 +375,19 @@ static int output_thread(SceSize a, void *b) {
             out[i * 2 + 1] = g_ring[r * 2 + 1];
         }
         memset(out + take * 2, 0, (GRAIN - take) * 4);
+        click_pending = 0;
+        output_kbps = kbps_ring[(g_rd & (RING-1))/128];
         g_rd += take;
         int gen = g_gen, rate = g_ring_rate, tid = g_track_id;
+        int seam = g_gapless && g_seam;
         float tgt = g_fade_target ? 1.0f : 0.0f;
         UNLOCK();
 
         if (tid != fade_tid) {
             fade_tid = tid;
-            fade = 0;
+            /* gapless joins the new track at full volume; otherwise it fades
+             * in from silence. a pause fade-out in progress keeps fading. */
+            fade = (seam && !g_pausing) ? 1.0f : 0.0f;
         }
         float step = 1.0f / (FADE_TIME * rate);
         for (int i = 0; i < take; i++) {
@@ -315,10 +399,12 @@ static int output_thread(SceSize a, void *b) {
         if (g_pausing && fade <= 0.0f) {
             LOCK();
             g_pausing = 0;
+            g_fade_target = 1;
             if (g_status == PS_PLAYING) g_status = PS_PAUSED;
             UNLOCK();
         }
 
+        transport(out, rate, click, hiss);
         /* a port that fails to take a new rate is released and reopened below */
         if (g_port >= 0 && rate != cur_rate && sceAudioOutSetConfig(g_port, GRAIN, rate, SCE_AUDIO_OUT_MODE_STEREO) < 0) {
             sceAudioOutReleasePort(g_port);
@@ -379,6 +465,7 @@ void player_shutdown(void) {
 
 void player_play_list(char **paths, char **names, int n, int start) {
     LOCK();
+    click_pending = g_dsp.tape;
     for (int i = 0; i < g_qn; i++) free(g_q[i]);
     free(g_q);
     if (g_qname) {
@@ -414,6 +501,7 @@ int player_take_error(void) {
 
 void player_toggle(void) {
     LOCK();
+    click_pending = g_dsp.tape;
     if (g_status == PS_PLAYING && !g_pausing) {
         g_pausing = 1;          /* the output thread fades out, then pauses */
         g_fade_target = 0;
@@ -432,6 +520,7 @@ void player_toggle(void) {
 
 void player_stop(void) {
     LOCK();
+    click_pending = g_dsp.tape;
     g_cmd = CMD_STOP;
     g_pausing = 0;
     g_fade_target = 1;
@@ -448,10 +537,11 @@ void player_next(void) {
     UNLOCK();
 }
 
-void player_prev(void) {
+static void previous(int force) {
     LOCK();
-    double pos = g_ring_rate ? (double)(g_base + g_consumed) / g_ring_rate : 0;
-    if (pos > 3.0 || g_qn == 0) { g_cmd = CMD_SEEK; g_cmd_frame = 0; }
+    double pos = g_ring_rate ? g_start + (double)(g_base + g_consumed) / g_ring_rate : g_start;
+    if (!g_qn) { UNLOCK(); return; }
+    if (!force && pos - g_start > 3.0) { g_cmd = CMD_SEEK; g_cmd_frame = (int64_t)(g_start * g_ring_rate); }
     else {
         int p = order_pos(g_cmd == CMD_LOAD ? g_cmd_i : g_qi) - 1;
         if (p < 0) p = g_qn - 1;
@@ -461,11 +551,15 @@ void player_prev(void) {
     UNLOCK();
 }
 
+void player_prev(void) { previous(0); }
+void player_prev_track(void) { previous(1); }
+
 void player_seek(double sec) {
     LOCK();
+    if (g_end > 0 && sec > g_end - g_start) sec = g_end - g_start;
     if (sec < 0) sec = 0;
     g_cmd = CMD_SEEK;
-    g_cmd_frame = (int64_t)(sec * g_ring_rate);
+    g_cmd_frame = (int64_t)((g_start + sec) * g_ring_rate);
     UNLOCK();
 }
 
@@ -477,6 +571,8 @@ void player_set_shuffle(int on) {
 }
 
 void player_set_repeat(int m) { LOCK(); g_repeat = m; UNLOCK(); }
+
+void player_set_gapless(int on) { LOCK(); g_gapless = on; UNLOCK(); }
 
 void player_get(PlayerState *st) {
     LOCK();
@@ -501,10 +597,11 @@ void player_get(PlayerState *st) {
         st->rate = g_ti.rate;
         st->channels = g_ti.channels;
         st->bits = g_ti.bits;
-        st->bitrate = g_ti.bitrate;
-        st->dur = g_ti.rate ? (double)g_ti.total / g_ti.rate : 0;
-        st->pos = g_ring_rate ? (double)(g_base + g_consumed) / g_ring_rate : 0;
-        if (g_cmd == CMD_SEEK) st->pos = (double)g_cmd_frame / g_ring_rate;
+        st->bitrate = g_status == PS_STOPPED ? 0 : output_kbps;
+        double total = g_ti.rate ? (double)g_ti.total / g_ti.rate : 0;
+        st->dur = g_end > 0 ? g_end - g_start : total;
+        st->pos = g_ring_rate ? g_start + (double)(g_base + g_consumed) / g_ring_rate : g_start;
+        if (g_cmd == CMD_SEEK) st->pos = g_start + (double)g_cmd_frame / g_ring_rate;
         if (st->dur > 0 && st->pos > st->dur) st->pos = st->dur;
     }
     UNLOCK();

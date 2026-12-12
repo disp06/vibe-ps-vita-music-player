@@ -81,6 +81,8 @@ static int m_read(Decoder *d, int16_t *out, int frames) {
         if (r == MPG123_NEW_FORMAT) continue;
         if (r != MPG123_OK && r != MPG123_NEED_MORE) { if (!got) return -1; break; }
     }
+    struct mpg123_frameinfo frame;
+    if (mpg123_info(mh, &frame) == MPG123_OK) d->kbps = frame.bitrate;
     return (int)(got / (ch * 2));
 }
 

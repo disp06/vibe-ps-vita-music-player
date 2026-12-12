@@ -9,6 +9,7 @@ typedef struct {
     int16_t *buf; /* decoded but not yet handed out, stereo-or-mono s16 */
     int cap, len, pos, ch, bits;
     int err;
+    int rate;
 } F;
 
 static FLAC__StreamDecoderWriteStatus wr(const FLAC__StreamDecoder *dec, const FLAC__Frame *fr,
@@ -74,6 +75,7 @@ static int f_open(Decoder *d, const char *path, TrackInfo *ti) {
     }
     f->ch = ti->channels > 2 ? 2 : ti->channels;
     f->bits = ti->bits;
+    f->rate = ti->rate;
     f->ti = NULL;
     ti->codec = "FLAC";
     d->priv = f;
@@ -87,7 +89,11 @@ static int f_read(Decoder *d, int16_t *out, int frames) {
         if (f->pos >= f->len) {
             f->pos = f->len = 0;
             if (FLAC__stream_decoder_get_state(f->dec) == FLAC__STREAM_DECODER_END_OF_STREAM) break;
+            FLAC__uint64 begin, end;
+            int valid = FLAC__stream_decoder_get_decode_position(f->dec, &begin);
             if (!FLAC__stream_decoder_process_single(f->dec)) break;
+            if (valid && f->len > 0 && FLAC__stream_decoder_get_decode_position(f->dec, &end) && end > begin)
+                d->kbps = (int)((end-begin)*8ULL*f->rate/(1000ULL*f->len));
             if (f->len == 0 && FLAC__stream_decoder_get_state(f->dec) == FLAC__STREAM_DECODER_END_OF_STREAM) break;
             continue;
         }

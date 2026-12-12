@@ -6,10 +6,8 @@
 #include "gfx.h"
 #include "player.h"
 
-enum { PAGE_PLAYING = 0, PAGE_LIBRARY = 1, PAGE_RADIO = 2, PAGE_SETTINGS = 3, PAGE_COUNT };
+enum { PAGE_PLAYING = 0, PAGE_LIBRARY = 1, PAGE_PLAYLISTS = 2, PAGE_SETTINGS = 3, PAGE_COUNT };
 
-/* the Radio tab is hidden for now; the code stays, set to 1 to show it again */
-#define RADIO_TAB 1
 int ui_page_visible(int p);
 int ui_next_page(int p);
 int ui_prev_page(int p);
@@ -17,21 +15,26 @@ int ui_prev_page(int p);
 enum {
     ACT_NONE, ACT_PLAYPAUSE, ACT_NEXT, ACT_PREV, ACT_STOP, ACT_SHUFFLE, ACT_REPEAT,
     ACT_ALWAYSON, ACT_SCREENOFF, ACT_ROTATE, ACT_THEME, ACT_PAGE, ACT_ROW, ACT_SETTING,
-    ACT_UP, ACT_SEEKBAR, ACT_LIST, ACT_MORE, ACT_KEY, ACT_EQ_ON, ACT_EQ_UP, ACT_EQ_DOWN
+    ACT_UP, ACT_SEEKBAR, ACT_LIST, ACT_MORE, ACT_KEY, ACT_EQ_ON, ACT_EQ_UP, ACT_EQ_DOWN, ACT_VISUAL
 };
 
 typedef struct { float x, y, w, h; int act, param; } Hit;
 
 #define NBANDS 24
 #define NWAVE 256
-#define NSET_MAIN 14
+#define NSET_MAIN 6
 #define HITS_MAX 160
+
+/* settings sub lists (ui.set_mode) */
+enum { SET_MAIN = 0, SET_EQ = 1, SET_ENH = 2, SET_SCREEN = 3, SET_SOUND = 4,
+       SET_CONTROLS = 5, SET_REMAP = 6, SET_SOFF = 7, SET_DSP };
 
 typedef struct UI {
     int W, H, land;
     double t;
     float dt;
     int page, prev_page;
+    int engineering, locked;
     float page_t;      /* 0..1 transition progress */
     int page_dir;      /* +1 moved right, -1 left */
     PlayerState ps;
@@ -45,8 +48,11 @@ typedef struct UI {
     double list_t;     /* time the folder was opened (entry animation) */
     int set_sel;
     float set_scroll;
-    int set_mode;      /* settings: 0 main list, 1 equalizer, 2 audio enhancer */
+    int set_mode;      /* settings list: SET_* */
     int set_return;    /* row to return to when leaving a sub list */
+    int capture;       /* waiting for a button press: capture code, -1 = none.
+                        * 1/2 = screen-off next/prev, 100+RA_* = key map row */
+    double capture_t;  /* when the capture started (ignore the opening press) */
     float bands[NBANDS], peaks[NBANDS], wave[NWAVE], lvl_l, lvl_r;
     GTex *cover;
     int cover_id;
@@ -68,7 +74,7 @@ typedef struct {
     void (*reset)(UI *ui); /* theme / orientation changed */
 } Skin;
 
-extern const Skin skin_metro, skin_retro, skin_minimal, skin_winamp;
+extern const Skin skin_metro, skin_retro, skin_minimal, skin_xeno, skin_tape;
 extern UI ui;
 
 /* helpers shared by skins */
@@ -84,12 +90,14 @@ const char *ui_title(void);
 const char *ui_artist(void);
 int ui_playing(void);
 
-/* rows of the settings and radio lists (page = PAGE_SETTINGS or PAGE_RADIO) */
+/* rows of the settings and playlists lists (page = PAGE_SETTINGS or PAGE_PLAYLISTS) */
 int set_count(int page);
 const char *set_label(int page, int i);
 void set_value(int page, int i, char *buf, int max);
 int set_is_toggle(int page, int i);
 int set_toggle_on(int page, int i);
+/* short name of a button binding ("R", "cross", "-" when unbound) */
+const char *ui_button_name(unsigned b);
 
 /* simple vector icons, (cx,cy) centre, s = half size */
 void icon_play(float cx, float cy, float s, uint32_t c);

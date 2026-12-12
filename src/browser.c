@@ -6,6 +6,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "decoder.h"
+#include "cue.h"
 #include "i18n.h"
 #ifdef __vita__
 #include <psp2/io/stat.h>
@@ -22,13 +23,15 @@ const char *browser_device_label(const char *name) {
     return "";
 }
 
-static void push(Browser *b, const char *name, int dir) {
+static void push(Browser *b, const char *name, int dir, int cue_id, int cue_track) {
     if (b->n == b->cap) {
         b->cap = b->cap ? b->cap * 2 : 64;
         b->e = realloc(b->e, sizeof(Entry) * b->cap);
     }
     snprintf(b->e[b->n].name, sizeof b->e[b->n].name, "%s", name);
     b->e[b->n].is_dir = dir;
+    b->e[b->n].cue_id = cue_id;
+    b->e[b->n].cue_track = cue_track;
     b->n++;
 }
 
@@ -121,12 +124,14 @@ int browser_last_error;
 
 int browser_open(Browser *b, const char *path) {
     b->n = 0;
+    b->ncue = 0;
+    memset(b->cue_src, 0, sizeof b->cue_src);
     snprintf(b->path, sizeof b->path, "%s", path ? path : "");
     if (!b->path[0]) {
         for (unsigned i = 0; i < sizeof g_roots / sizeof *g_roots; i++) {
             char p[16];
             snprintf(p, sizeof p, "%s/", g_roots[i]);
-            if (dir_exists(p)) push(b, g_roots[i], 1);
+            if (dir_exists(p)) push(b, g_roots[i], 1, 0, 0);
         }
         return 0;
     }
@@ -141,7 +146,7 @@ int browser_open(Browser *b, const char *path) {
         if (sceIoDread(fd, &de) <= 0) break;
         if (de.d_name[0] == '.') continue;
         int isdir = SCE_S_ISDIR(de.d_stat.st_mode);
-        if (isdir || decoder_supported(de.d_name)) push(b, de.d_name, isdir);
+        if (isdir || decoder_supported(de.d_name)) push(b, de.d_name, isdir, 0, 0);
     }
     sceIoDclose(fd);
 #else
@@ -155,21 +160,65 @@ int browser_open(Browser *b, const char *path) {
         browser_full(b, -1, full, sizeof full);
         strncat(full, de->d_name, sizeof full - strlen(full) - 1);
         int isdir = stat(full, &st) == 0 && S_ISDIR(st.st_mode);
-        if (isdir || decoder_supported(de->d_name)) push(b, de->d_name, isdir);
+        if (isdir || decoder_supported(de->d_name)) push(b, de->d_name, isdir, 0, 0);
     }
     closedir(d);
 #endif
+    /* expand cue sheets into virtual tracks (up to 4 sheets per folder);
+     * the .cue entry itself is replaced by its tracks */
+    for (int i = 0; i < b->n;) {
+        if (b->e[i].is_dir || !is_cue_path(b->e[i].name) || b->ncue >= 4) { i++; continue; }
+        char cp[1024];
+        browser_full(b, i, cp, sizeof cp);
+        Cue c;
+        if (cue_open(cp, &c) != 0) { i++; continue; }
+        int id = ++b->ncue;
+        snprintf(b->cue_src[id - 1], sizeof b->cue_src[id - 1], "%s", cp);
+        Entry slot = b->e[i];
+        slot.cue_id = id;
+        slot.cue_track = 0;
+        int tn = c.n;
+        /* remove the cue entry, put its tracks in its place */
+        for (int k = 0; k < tn; k++) {
+            char nm[300];
+            if (c.t[k].title[0]) snprintf(nm, sizeof nm, "%02d. %s", c.t[k].num, c.t[k].title);
+            else snprintf(nm, sizeof nm, "%02d.", c.t[k].num);
+            Entry ce = slot;
+            snprintf(ce.name, sizeof ce.name, "%s", nm);
+            ce.cue_track = k + 1;
+            if (b->n == b->cap) {
+                b->cap = b->cap ? b->cap * 2 : 64;
+                b->e = realloc(b->e, sizeof(Entry) * b->cap);
+            }
+            b->n++;
+            for (int m = b->n - 1; m > i + k; m--) b->e[m] = b->e[m - 1];
+            b->e[i + k] = ce;
+        }
+        cue_free(&c);
+        i += tn;
+    }
     qsort(b->e, b->n, sizeof(Entry), cmp);
     return 0;
 }
 
-/* i = -1 gives the folder path with a trailing separator */
+/* full path of entry i; cue track entries get the raw sheet path (no #n) */
 void browser_full(Browser *b, int i, char *out, int max) {
     const char *p = b->path;
     size_t n = strlen(p);
     const char *sep = (n && p[n - 1] == ':') ? "/" : (n && p[n - 1] == '/') ? "" : "/";
     if (i < 0) snprintf(out, max, "%s%s", p, sep);
     else snprintf(out, max, "%s%s%s", p, sep, b->e[i].name);
+}
+
+/* queue entry for entry i: cue tracks become "album.cue#n" */
+void browser_entry_path(Browser *b, int i, char *out, int max) {
+    browser_full(b, i, out, max);
+    if (i >= 0 && i < b->n && b->e[i].cue_track > 0) {
+        char t[32];
+        snprintf(t, sizeof t, "#%d", b->e[i].cue_track);
+        size_t l = strlen(out);
+        snprintf(out + (l > (size_t)max - 40 ? (size_t)max - 40 : l), max - (l > (size_t)max - 40 ? (size_t)max - 40 : l), "%s", t);
+    }
 }
 
 int browser_enter(Browser *b, int i) {
@@ -211,7 +260,7 @@ int browser_playlist(Browser *b, int sel, char ***paths, int *start) {
         if (b->e[i].is_dir) continue;
         if (i == sel) *start = n;
         char p[1024];
-        browser_full(b, i, p, sizeof p);
+        browser_entry_path(b, i, p, sizeof p);
         (*paths)[n++] = strdup(p);
     }
     return n;
@@ -224,12 +273,13 @@ void browser_free_list(char **paths, int n) {
 
 void browser_fake(Browser *b, const char *path, const char **names, int n) {
     b->n = 0;
+    b->ncue = 0;
     snprintf(b->path, sizeof b->path, "%s", path);
     for (int i = 0; i < n; i++) {
         int dir = names[i][strlen(names[i]) - 1] == '/';
         char nm[256];
         snprintf(nm, sizeof nm, "%s", names[i]);
         if (dir) nm[strlen(nm) - 1] = 0;
-        push(b, nm, dir);
+        push(b, nm, dir, 0, 0);
     }
 }

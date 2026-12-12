@@ -13,6 +13,8 @@ int sys_quit_requested(void);
 int sys_visible(void);        /* screen on and app in the foreground */
 int sys_foreground(void);
 void sys_screen(int on);
+int sys_take_wake(void);
+void sys_sample(int *model, int *revision, int *temp, float *cpu, float *heap);
 int sys_screen_on(void);
 void sys_perf(int level);
 int sys_battery(void);

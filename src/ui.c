@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "i18n.h"
-#include "radio.h"
+#include "playlists.h"
 #include "stats.h"
 
 UI ui;
@@ -50,7 +50,7 @@ const char *ui_title(void) { return ui.ps.title[0] ? ui.ps.title : (ui.ps.qcount
 const char *ui_artist(void) { return ui.ps.artist[0] ? ui.ps.artist : (ui.ps.qcount ? tr(S_UNKNOWN_ARTIST) : tr(S_PICK_TRACK)); }
 int ui_playing(void) { return ui.ps.status == PS_PLAYING; }
 
-int ui_page_visible(int p) { return p != PAGE_RADIO || RADIO_TAB; }
+int ui_page_visible(int p) { return 1; }
 
 int ui_next_page(int p) {
     for (int k = 1; k <= PAGE_COUNT; k++) {
@@ -70,11 +70,18 @@ int ui_prev_page(int p) {
 
 /* ---------------- settings rows ---------------- */
 
-static const int k_skin[SKIN_COUNT] = {S_SKIN_METRO, S_SKIN_RETRO, S_SKIN_MINIMAL, S_SKIN_WINAMP};
+static const int k_skin[SKIN_COUNT] = {S_SKIN_METRO, S_SKIN_RETRO, S_SKIN_MINIMAL};
 static const int k_orient[3] = {S_ORIENT_LAND, S_ORIENT_PORT, S_ORIENT_FLIP};
 static const int k_accent[6] = {S_ACC0, S_ACC1, S_ACC2, S_ACC3, S_ACC4, S_ACC5};
-static const int k_main[NSET_MAIN] = {S_L_STYLE, S_L_THEME, S_L_ACCENT, S_L_ORIENT, S_L_SCREEN_OFF,
-                                      S_L_ALWAYS_ON, S_L_PIXEL, S_L_FPS, S_L_LANGUAGE, S_L_EQ, S_L_ENH, S_L_POWER, S_L_STATS, S_L_ABOUT};
+static const int k_main[NSET_MAIN] = {S_L_SCREEN, S_L_SOUND, S_L_CONTROLS, S_L_POWER, S_L_STATS, S_L_ABOUT};
+static const int k_screen[9] = {S_L_STYLE, S_L_THEME, S_L_ACCENT, S_L_ORIENT, S_L_SCREEN_OFF,
+                                S_L_ALWAYS_ON, S_L_PIXEL, S_L_FPS, S_L_LANGUAGE};
+static const int k_sound[3] = {S_L_EQ, S_L_ENH, S_L_GAPLESS};
+static const int k_ctrl[2] = {S_L_REMAP, S_L_SOFF};
+static const int k_soff[4] = {S_L_SOFF, S_ACT_NEXT, S_ACT_PREV, S_DOUBLE};
+static const int k_ra[RA_COUNT] = {S_ACT_NEXT, S_ACT_PREV, S_ACT_PLAYPAUSE, S_ACT_STOP,
+                                   S_ACT_SEEK_B, S_ACT_SEEK_F, S_ACT_REPEAT, S_ACT_SHUFFLE,
+                                   S_ACT_SCREEN, S_ACT_SETTINGS, S_ACT_PAGE, S_ACT_ALWON};
 static const int k_enh[5] = {S_L_ENH, S_ENH_BASS, S_ENH_WIDTH, S_ENH_CLARITY, S_ENH_GAIN};
 static const int k_preset[13] = {S_EQ_FLAT, S_EQ_POP, S_EQ_ROCK, S_EQ_JAZZ, S_EQ_CLASSICAL, S_EQ_DANCE,
                                  S_EQ_HIPHOP, S_EQ_ACOUSTIC, S_EQ_BASS, S_EQ_VOCAL, S_EQ_USER1, S_EQ_USER2, S_EQ_CUSTOM};
@@ -84,50 +91,105 @@ static const char *const k_hz[10] = {"31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 
 
 static const char *preset_name(int p) { return tr(k_preset[p >= 0 && p <= 12 ? p : 12]); }
 
+/* rows of each settings sub list */
+int set_mode_rows(int mode) {
+    switch (mode) {
+    case SET_SCREEN: return 9;
+    case SET_SOUND: return 4;
+    case SET_DSP: return 2;
+    case SET_CONTROLS: return 2;
+    case SET_REMAP: return RA_COUNT + 1;   /* actions + reset */
+    case SET_SOFF: return 4;
+    case SET_EQ: return EQ_ROWS;
+    case SET_ENH: return ENH_ROWS;
+    default: return NSET_MAIN;
+    }
+}
+
 int set_count(int page) {
-    if (page == PAGE_RADIO) return radio_row_count();
-    return ui.set_mode == 1 ? EQ_ROWS : ui.set_mode == 2 ? ENH_ROWS : NSET_MAIN;
+    if (page == PAGE_PLAYLISTS) return pl_row_count();
+    return set_mode_rows(ui.set_mode);
 }
 
 const char *set_label(int page, int i) {
-    if (page == PAGE_RADIO) return radio_row_text(i);
-    if (ui.set_mode == 1) {
+    if (page == PAGE_PLAYLISTS) return pl_row_text(i);
+    if (ui.set_mode == SET_EQ) {
         if (i == 0) return tr(S_L_EQ);
         if (i == 1) return tr(S_EQ_PRESET);
         if (i >= 2 && i < 12) return k_hz[i - 2];
         if (i == 12) return tr(S_SAVE_U1);
         return tr(S_SAVE_U2);
     }
-    if (ui.set_mode == 2) return i >= 0 && i < ENH_ROWS ? tr(k_enh[i]) : "";
+    if (ui.set_mode == SET_ENH) return i >= 0 && i < ENH_ROWS ? tr(k_enh[i]) : "";
+    if (ui.set_mode == SET_SCREEN) return i >= 0 && i < 9 ? tr(k_screen[i]) : "";
+    if (ui.set_mode == SET_DSP) return i ? "TPS-L2 tape hiss" : "Headphone crossfeed";
+    if (ui.set_mode == SET_SOUND && i == 3) return "DSP";
+    if (ui.set_mode == SET_SOUND) return i >= 0 && i < 3 ? tr(k_sound[i]) : "";
+    if (ui.set_mode == SET_CONTROLS) return i >= 0 && i < 2 ? tr(k_ctrl[i]) : "";
+    if (ui.set_mode == SET_REMAP) return i >= 0 && i < RA_COUNT ? tr(k_ra[i]) : tr(S_RESET_KEYS);
+    if (ui.set_mode == SET_SOFF) return i >= 0 && i < 4 ? tr(k_soff[i]) : "";
     return i >= 0 && i < NSET_MAIN ? tr(k_main[i]) : "";
 }
 
 int set_is_toggle(int page, int i) {
-    if (page == PAGE_RADIO) return 0;
-    if (ui.set_mode) return i == 0;
-    return i == 5 || i == 6 || i == 11;
+    if (page == PAGE_PLAYLISTS) return 0;
+    switch (ui.set_mode) {
+    case SET_EQ: return i == 0;
+    case SET_ENH: return i == 0;
+    case SET_SCREEN: return i == 5 || i == 6;
+    case SET_SOUND: return i == 2;
+    case SET_DSP: return 1;
+    case SET_SOFF: return i == 0 || i == 3;
+    case SET_MAIN: return i == 3;
+    default: return 0;
+    }
 }
 
 int set_toggle_on(int page, int i) {
-    if (page == PAGE_RADIO) return 0;
-    if (ui.set_mode == 1) return cfg.eq_on;
-    if (ui.set_mode == 2) return cfg.enh_on;
-    return i == 5 ? cfg.always_on : i == 6 ? cfg.pixel_shift : i == 11 ? cfg.power_save : 0;
+    if (page == PAGE_PLAYLISTS) return 0;
+    switch (ui.set_mode) {
+    case SET_EQ: return cfg.eq_on;
+    case SET_ENH: return cfg.enh_on;
+    case SET_SCREEN: return i == 5 ? cfg.always_on : cfg.pixel_shift;
+    case SET_SOUND: return cfg.gapless;
+    case SET_DSP: return i ? cfg.hiss : cfg.crossfeed;
+    case SET_SOFF: return i == 0 ? cfg.soff_on : cfg.soff_double;
+    case SET_MAIN: return cfg.power_save;
+    default: return 0;
+    }
+}
+
+/* short name of a bound button, for the key map rows */
+const char *ui_button_name(unsigned b) {
+    if (!b) return "-";
+    if (b & B_OK) return tr(S_BTN_OK);
+    if (b & B_BACK) return tr(S_BTN_BACK);
+    if (b & B_SQUARE) return tr(S_BTN_SQUARE);
+    if (b & B_TRIANGLE) return tr(S_BTN_TRIANGLE);
+    if (b & B_UP) return tr(S_BTN_UP);
+    if (b & B_DOWN) return tr(S_BTN_DOWN);
+    if (b & B_LEFT) return tr(S_BTN_LEFT);
+    if (b & B_RIGHT) return tr(S_BTN_RIGHT);
+    if (b & B_L) return "L";
+    if (b & B_R) return "R";
+    if (b & B_START) return "start";
+    if (b & B_SELECT) return "select";
+    return "-";
 }
 
 void set_value(int page, int i, char *b, int m) {
-    if (page == PAGE_RADIO) {
-        radio_row_value(i, b, m);
+    if (page == PAGE_PLAYLISTS) {
+        pl_row_value(i, b, m);
         return;
     }
-    if (ui.set_mode == 1) {
+    if (ui.set_mode == SET_EQ) {
         if (i == 0) snprintf(b, m, "%s", tr(cfg.eq_on ? S_ON : S_OFF));
         else if (i == 1) snprintf(b, m, "%s", preset_name(cfg.eq_preset));
         else if (i >= 2 && i < 12) snprintf(b, m, "%+d dB", cfg.eq_band[i - 2]);
         else b[0] = 0;
         return;
     }
-    if (ui.set_mode == 2) {
+    if (ui.set_mode == SET_ENH) {
         switch (i) {
         case 0: snprintf(b, m, "%s", tr(cfg.enh_on ? S_ON : S_OFF)); break;
         case 1: snprintf(b, m, "%d / 10", cfg.enh_bass); break;
@@ -137,20 +199,60 @@ void set_value(int page, int i, char *b, int m) {
         }
         return;
     }
+    if (ui.set_mode == SET_SCREEN) {
+        switch (i) {
+        case 0: snprintf(b, m, "%s", cfg.tape ? "TPS-L2" : cfg.skin == SKIN_XENO ? "Xeno" : tr(k_skin[cfg.skin])); break;
+        case 1: snprintf(b, m, "%s", tr(cfg.dark ? S_DARK : S_LIGHT)); break;
+        case 2: snprintf(b, m, "%s", tr(k_accent[cfg.accent % 6])); break;
+        case 3: snprintf(b, m, "%s", tr(k_orient[cfg.orient])); break;
+        case 4: if (cfg.screen_off) snprintf(b, m, tr(S_AFTER_SEC), cfg.screen_off); else snprintf(b, m, "%s", tr(S_NEVER)); break;
+        case 5: snprintf(b, m, "%s", tr(cfg.always_on ? S_ALWAYS_ON_VAL : S_OFF)); break;
+        case 6: snprintf(b, m, "%s", tr(cfg.pixel_shift ? S_ON : S_OFF)); break;
+        case 7: snprintf(b, m, "%s", tr(cfg.fps60 ? S_FPS60 : S_FPS30)); break;
+        default: snprintf(b, m, "%s", lang_name(cfg.lang)); break;
+        }
+        return;
+    }
+    if (ui.set_mode == SET_DSP) { snprintf(b,m,"%s",tr(set_toggle_on(page,i) ? S_ON : S_OFF)); return; }
+    if (ui.set_mode == SET_SOUND && i == 3) { snprintf(b,m,">"); return; }
+    if (ui.set_mode == SET_SOUND) {
+        if (i == 0) snprintf(b, m, "%s", preset_name(cfg.eq_preset));
+        else if (i == 1) snprintf(b, m, "%s", tr(cfg.enh_on ? S_ON : S_OFF));
+        else snprintf(b, m, "%s", tr(cfg.gapless ? S_ON : S_OFF));
+        return;
+    }
+    if (ui.set_mode == SET_CONTROLS) {
+        snprintf(b, m, "%s", ">");
+        return;
+    }
+    if (ui.set_mode == SET_REMAP) {
+        if (i < RA_COUNT) {
+            if (ui.capture == 100 + i && ui.t - ui.capture_t < 30) snprintf(b, m, "%s", tr(S_PRESS_BTN));
+            else snprintf(b, m, "%s", ui_button_name(cfg.keymap[i]));
+        } else b[0] = 0;
+        return;
+    }
+    if (ui.set_mode == SET_SOFF) {
+        switch (i) {
+        case 0: snprintf(b, m, "%s", tr(cfg.soff_on ? S_ON : S_OFF)); break;
+        case 1:
+            if (ui.capture == 1 && ui.t - ui.capture_t < 30) snprintf(b, m, "%s", tr(S_PRESS_BTN));
+            else snprintf(b, m, "%s", ui_button_name(cfg.soff_next));
+            break;
+        case 2:
+            if (ui.capture == 2 && ui.t - ui.capture_t < 30) snprintf(b, m, "%s", tr(S_PRESS_BTN));
+            else snprintf(b, m, "%s", ui_button_name(cfg.soff_prev));
+            break;
+        default: snprintf(b, m, "%s", tr(cfg.soff_double ? S_ON : S_OFF)); break;
+        }
+        return;
+    }
     switch (i) {
-    case 0: snprintf(b, m, "%s", tr(k_skin[cfg.skin])); break;
-    case 1: snprintf(b, m, "%s", tr(cfg.dark ? S_DARK : S_LIGHT)); break;
-    case 2: snprintf(b, m, "%s", tr(k_accent[cfg.accent % 6])); break;
-    case 3: snprintf(b, m, "%s", tr(k_orient[cfg.orient])); break;
-    case 4: if (cfg.screen_off) snprintf(b, m, tr(S_AFTER_SEC), cfg.screen_off); else snprintf(b, m, "%s", tr(S_NEVER)); break;
-    case 5: snprintf(b, m, "%s", tr(cfg.always_on ? S_ALWAYS_ON_VAL : S_OFF)); break;
-    case 6: snprintf(b, m, "%s", tr(cfg.pixel_shift ? S_ON : S_OFF)); break;
-    case 7: snprintf(b, m, "%s", tr(cfg.fps60 ? S_FPS60 : S_FPS30)); break;
-    case 8: snprintf(b, m, "%s", lang_name(cfg.lang)); break;
-    case 9: snprintf(b, m, "%s", preset_name(cfg.eq_preset)); break;
-    case 10: snprintf(b, m, "%s", tr(cfg.enh_on ? S_ON : S_OFF)); break;
-    case 11: snprintf(b, m, "%s", tr(cfg.power_save ? S_ON : S_OFF)); break;
-    case 12: {
+    case 0: snprintf(b, m, "%s", ">"); break;
+    case 1: snprintf(b, m, "%s", ">"); break;
+    case 2: snprintf(b, m, "%s", ">"); break;
+    case 3: snprintf(b, m, "%s", tr(cfg.power_save ? S_ON : S_OFF)); break;
+    case 4: {
         int plays = 0;
         double secs = 0;
         stats_totals(&plays, &secs);
@@ -158,7 +260,7 @@ void set_value(int page, int i, char *b, int m) {
         snprintf(b, m, tr(S_STATS_FMT), plays, t / 3600, t / 60 % 60);
         break;
     }
-    default: snprintf(b, m, "%s", tr(S_ABOUT)); break;
+    default: snprintf(b, m, "%s", "Vibe 01.45"); break;
     }
 }
 

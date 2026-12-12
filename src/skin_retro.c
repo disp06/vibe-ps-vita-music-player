@@ -105,6 +105,10 @@ static void tape_deck(float x, float y, float w, float h) {
     float pr = pmin + (pmax - pmin) * (b ? sqrtf(1 - p) : sqrtf(p));
     reel(lx, cy, r, pl, g_reel);
     reel(rx, cy, r, pr, g_reel * 1.07f);
+    /* accent ring on the fuller reel: side A starts big on the left and ends
+     * big on the right, side B the other way round */
+    if (pl >= pr) gfx_arc(lx, cy, pl + 2, 3.5f, 0, 6.2832f, ACC());
+    else gfx_arc(rx, cy, pr + 2, 3.5f, 0, 6.2832f, ACC());
     uint32_t ln = LN();
     float g1 = x + w * 0.06f, g2 = x + w * 0.94f, mx = x + w * 0.5f;
     /* packs -> guide rollers (top corners) -> across the head */
@@ -128,6 +132,9 @@ static void tape_deck(float x, float y, float w, float h) {
     }
     float ix = sx0 + (sx1 - sx0) * (b ? 1 - p : p);
     gfx_rect(ix - 1.5f, sy - 16, 3, 32, ACC());
+    /* which side is up: A on the left of the scale, B on the right */
+    label(sx0 - 26, sy - 7, "A", b ? FAINT() : ACC());
+    label(sx1 + 12, sy - 7, "B", b ? ACC() : FAINT());
     /* shell outline (now below the reels) */
     gfx_line(lx + r * 0.95f, cy + r * 0.92f, mx - 12, y + h - 2, 1, DIM());
     gfx_line(mx + 12, y + h - 2, rx - r * 0.95f, cy + r * 0.92f, 1, DIM());
@@ -218,7 +225,7 @@ static void seek(float x, float y, float w, float h) {
 
 static void title_block(float x, float y, float w, float px) {
     char s[96];
-    snprintf(s, sizeof s, tr(S_RET_NOW), 'A' + (ui.ps.qindex % 26));
+    snprintf(s, sizeof s, tr(S_RET_NOW), 'A' + side_b());
     label(x, y, s, DIM());
     font_draw_fit_ex(FONT_MONO, px, x, y + 16, w, LN(), ui_title(), 0.5f);
     float ax = x + label(x, y + 18 + px * 1.25f, tr(S_RET_ARTIST), ACC());
@@ -363,7 +370,7 @@ static void page_files(void) {
 static void page_sys(int page) {
     float W = ui.W, H = ui.H;
     float x = 24, y = 58, w = W - 48, h = H - 46 - y;
-    panel(x, y, w, h, tr(page == PAGE_RADIO ? S_RET_STATIONS : S_RET_CONFIG));
+    panel(x, y, w, h, tr(S_RET_CONFIG));
     float ly = y + 34, lh = h - 44, rh = ui.land ? 46 : 74;
     int n = set_count(page);
     ui_list_area(x, ly, w, lh, rh);
@@ -421,7 +428,7 @@ static void chrome(void) {
         gfx_rect(W - 12 - (i % 4 ? 5 : 9), ty, i % 4 ? 5 : 9, 1, DIM());
     }
     /* top bar: tabs double as page navigation */
-    const char *tabs[4] = {tr(S_RET_DECK), tr(S_RET_FILES), tr(S_RET_RADIO), tr(S_RET_SYS)};
+    const char *tabs[4] = {tr(S_RET_DECK), tr(S_RET_FILES), tr(S_RET_PL), tr(S_RET_SYS)};
     float tx = ui.land ? 300 : 24, ty = 20, tw = ui.land ? 92 : 80;
     if (ui.land) {
         label(26, 24, "VIBE // AUDIO DECK", LN());
@@ -459,7 +466,9 @@ static void chrome(void) {
 }
 
 static void r_draw(UI *u) {
-    if (ui_playing()) g_reel += (side_b() ? 1 : -1) * ui.dt * 2.4f;
+    /* side A: reels turn clockwise, side B: counterclockwise.  Screen y is
+     * down, so a growing angle sweeps clockwise. */
+    if (ui_playing()) g_reel += (side_b() ? -1 : 1) * ui.dt * 2.4f;
     g_sweep += ui.dt * 1.6f;
     chrome();
     float e = ui_ease(ui.page_t);

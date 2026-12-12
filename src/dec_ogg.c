@@ -21,6 +21,11 @@ static int o_open(Decoder *d, const char *path, TrackInfo *ti) {
     return 0;
 }
 
+static void update_rate(Decoder *d) {
+    long bps = ov_bitrate_instant(d->priv);
+    if (bps > 0) d->kbps = (bps + 500) / 1000;
+}
+
 static int o_read(Decoder *d, int16_t *out, int frames) {
     OggVorbis_File *vf = d->priv;
     int ch = ov_info(vf, -1)->channels;
@@ -38,6 +43,7 @@ static int o_read(Decoder *d, int16_t *out, int frames) {
             for (int i = 0; i < fr; i++) { out[(n + i) * 2] = tmp[i * ch]; out[(n + i) * 2 + 1] = tmp[i * ch + 1]; }
             n += fr;
         }
+        update_rate(d);
         return n;
     }
     while (got < want) {
@@ -46,6 +52,7 @@ static int o_read(Decoder *d, int16_t *out, int frames) {
         if (r <= 0) break;
         got += r;
     }
+    update_rate(d);
     return got / (ch * 2);
 }
 

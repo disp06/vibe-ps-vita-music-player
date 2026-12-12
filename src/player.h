@@ -21,7 +21,7 @@ typedef struct {
 
 int player_init(void);
 void player_shutdown(void);
-/* copies the lists; names (may be NULL) are shown for streams without tags */
+/* copies the lists; names (may be NULL) are shown for tracks without tags */
 void player_play_list(char **paths, char **names, int n, int start);
 void player_set_dsp(const DspParams *p);   /* equalizer and enhancer settings */
 int player_take_error(void);               /* 1 once after a track failed to open */
@@ -29,9 +29,11 @@ void player_toggle(void);
 void player_stop(void);
 void player_next(void);
 void player_prev(void);
+void player_prev_track(void);
 void player_seek(double sec);
 void player_set_shuffle(int on);
 void player_set_repeat(int mode);
+void player_set_gapless(int on);           /* join tracks without a pause */
 void player_get(PlayerState *st);
 /* hands over the cover bytes of the current track (caller frees); returns 1 if new */
 int player_take_cover(uint8_t **data, int *size, int *track_id);

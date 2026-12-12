@@ -1,7 +1,23 @@
 # Vibe — music player for PS Vita
 
+## Vibe 1.45
+
+[Install the latest VPK](https://github.com/disp06/vibe-ps-vita-music-player/releases/latest/download/vibe.vpk) · [Full changelog and audio specifications](CHANGELOG.md)
+
+This build plays local files and playlists. Users who need Internet radio or WinAmp can still download [1.2.0](https://github.com/disp06/vibe-ps-vita-music-player/releases/tag/v.1.2.0).
+
+### Screen-off playback
+
+Use SELECT or the timer. With screen-off controls enabled, L/R skip tracks without lighting the screen. Wake with an unbound key or touch to see the current track. Press START or tap the bottom prompt to unlock. With controls disabled, wake returns directly to your previous page. PS and power handling depends on system focus.
+
+### Hidden menus
+
+- **TPS-L2** — Hold L + R + SELECT together in Settings for three seconds. Repeat to exit. Switch tape hiss off under Sound → DSP.
+- **Engineering Mode** — Tap the Vibe 01.45 version in Settings → About ten times to see hardware and playback readings or toggle Analog Warmth.
+- **Xeno** — Tap the eye to cycle six visualizations.
+
 A lightweight native homebrew music player for the PlayStation Vita (tuned for the
-PCH-1000 OLED), with four animated skins, portrait and landscape layouts,
+PCH-1000 OLED), with animated skins, portrait and landscape layouts,
 background playback and an aggressive battery policy.
 
 ![portrait](docs/hero_portrait.png)
@@ -14,29 +30,46 @@ background playback and an aggressive battery policy.
 - **Formats:** MP3 (mpg123), OGG Vorbis, FLAC (up to 24-bit / 192 kHz — hi-res is
   decimated to ≤48 kHz), WAV (8/16/24/32-bit PCM, 32-bit float). Tags (ID3v1/v2,
   Vorbis comments, RIFF INFO) incl. Cyrillic; embedded cover art (ID3 APIC, FLAC
-  PICTURE, OGG METADATA_BLOCK_PICTURE) or `cover.jpg` / `folder.jpg` in the folder.
+  PICTURE) or `cover.jpg` / `folder.jpg` in the folder.
 - **File browser** over `ux0:` and `uma0:` (plus `imc0:` / `xmc0:` / `ur0:` when present),
   natural sort (track 2 before track 10). Selecting a file queues its folder.
 - **Controls:** play, pause, stop, next, previous, seek/scrub, shuffle,
   repeat off / track / all.
+- **Gapless playback** (Settings → sound, on by default): the next file opens while the
+  tail of the current track is still playing and auto-advance skips the fade-in, so the
+  tracks join without a pause.
+- **Button mapping** (Settings → controls): bind any of the player actions - next/previous,
+  play/pause, stop, seek ±10 s, repeat, shuffle, screen off, open settings, player/files,
+  always-on - to any button: pick a row, press the button you want; the last row resets
+  everything.
+- **Screen-off keys** (Settings → controls): switch tracks with the display off (R next,
+  L previous by default, both remappable), with optional double-press mode (450 ms) so pocket
+  bumps don't skip tracks. The bound keys don't wake the screen.
 - **Background audio:** keeps playing when you press PS (LiveArea) or the power
-  button. L/R still skip tracks while the screen is off.
-- **Screen off timer:** 5 / 10 / 15 s of inactivity (or never) while playing; any
+  button.
+- **Screen off timer:** 5 / 10 / 15 s of inactivity (or never) while playing; an unbound
   button or a touch wakes the display.
 - **Always On:** on-screen bulb button or □; holds the OLED awake. Optional
   burn-in protection slowly shifts the whole UI by a few pixels.
 - **Orientation:** landscape, portrait (console turned left, buttons up) or portrait
   flipped. D-pad and touch are remapped so "up" is always up on screen.
-- **Internet radio** tab: add, rename, re-address and delete stations; group them in folders;
-  paste an `.m3u` playlist URL and it becomes a folder with all its stations. MP3, AAC and OGG streams over
-  HTTP/HTTPS, with live song titles from ICY metadata. Playing a station queues its folder, so
-  L/R switch between stations. Stations live in `ux0:data/Vibe/radio.txt`.
-- **Equalizer** (Settings → equalizer): 10 bands (31 Hz – 16 kHz, ±12 dB), 10 built-in presets
+- **Playlists** tab: create, rename and delete your own playlists; add tracks straight from
+  the file browser (tap a track while in "add" mode), reorder them, remove them, or play a
+  list from any position. Cue-sheet tracks are added as `album.cue#n` entries. Lists live in
+  `ux0:data/Vibe/playlists.txt`.
+- **CUE sheets & local .m3u:** a folder's `.cue` files expand into virtual tracks (flac+cue
+  rips play track by track, with titles from the sheet); opening a local `.m3u`/`.m3u8` file
+  in the browser queues its contents (relative paths supported).
+- **Equalizer** (Settings → Sound → Equalizer): 10 bands (31 Hz – 16 kHz, ±12 dB), 10 built-in presets
   (Flat, Pop, Rock, Jazz, Classical, Dance, Hip-Hop, Acoustic, Bass Booster, Vocal Booster)
   and 2 user presets you save yourself.
-- **Audio enhancer** (Settings → audio enhancer): bass boost, stereo width, clarity (high shelf)
-  and output gain, with a soft limiter so boosted peaks don't clip. A smaller set than
-  JamesDSP: no convolver, reverb or crossfeed.
+- **Audio enhancer** (Settings → Sound → Audio enhancer): bass boost, stereo width, clarity (high shelf)
+  and output gain with a soft limiter.
+- **Headphone crossfeed** (Settings → Sound → DSP) mixes 16% of the opposite channel through a 250 µs delay and 700 Hz low-pass filter.
+- **Settings in three groups:** screen (style, theme, accent, orientation, screen-off
+  timer, always-on, burn-in shift, frame rate, language), sound (equalizer, enhancer,
+  gapless, DSP) and controls (button mapping, screen-off keys) - O (back) climbs out of a
+  sub list one level at a time.
 - **Settings scroll:** drag or use the d-pad, with a scroll bar.
 - **Themes:** true-black dark (#000000) and light, 6 accent colours.
 - **Languages:** English (default), Русский, Українська, 简体中文, Español, Português,
@@ -51,28 +84,18 @@ background playback and an aggressive battery policy.
   - **Retro-Futurism** — thin-line HUD: spinning tape reels whose packs follow the
     playback position, oscilloscope, 24-band spectrum with peak hold, stereo level
     meters, radar sweep, segmented seek bar, scan-line page wipe.
-  - **Minimal** — clean default layout with mini spectrum.
-  - **WinAmp classic** — bevelled grey desktop-player windows with a dark LCD for
-    time and track title, green spectrum bars, an equalizer window with the ten
-    bands and a green-on-black playlist window, plus a classic spectrum analyser
-    (LED bars in yellow over a green floor with falling peak caps and a log
-    frequency axis). Drawn with the app's own fonts and
-    vector icons — close to the look, not a pixel copy.
-- **Power saving** (Settings → power saving, off by default): while playing with the
-  screen off, clocks drop 5 s later to 222/83 MHz, and audio-only playback can go as
-  low as 166 MHz CPU / 41 MHz GPU.
-- **Listening statistics** (local only): play count and listening time per track,
-  saved to `ux0:data/Vibe/stats.txt` and shown in Settings → listening stats.
+  - **Minimal** — clean layout with mini spectrum.
+  - **Xeno** — animated eye and five additional audio visualizations.
 
 ## Buttons
 
 | Button | Action |
 |---|---|
-| L / R | previous / next track (works with the screen off too) |
+| L / R | previous / next track (remappable; the screen-off keys are separate and also remappable) |
 | ✕ (enter) | play/pause · open folder or play file · change setting |
 | ○ (back) | up a folder / back |
 | △ | switch Now playing ↔ Library |
-| □ | Always On toggle (on the Radio tab: station menu) |
+| □ | Always On toggle (on the Playlists tab: item menu) |
 | START | Settings |
 | SELECT | screen off now |
 | D-pad (Now playing) | ←/→ seek 10 s · ↑ repeat mode · ↓ shuffle |
@@ -92,7 +115,7 @@ Settings live in `ux0:data/Vibe/config.txt`.
 - Decode thread feeds a ~1.3 s ring buffer; a separate output thread drains it to a
   BGM audio port, so SD2Vita read stalls don't reach the speaker.
 - Clocks: 333 MHz while animating/interacting, 222 MHz when the UI is static,
-  **166 MHz CPU / 41 MHz GPU with the screen off or in the background** (no rendering at all).
+  166 MHz CPU / 41 MHz GPU in the default dark state. The optional power profile selects 222 MHz CPU / 83 MHz GPU after five seconds.
 - 30 fps when nothing is moving (60 fps during touch, scrolling and transitions;
   optional permanent 60 fps in settings).
 - Portrait rotation and burn-in shift are folded into the GPU projection matrix,
@@ -104,7 +127,7 @@ Settings live in `ux0:data/Vibe/config.txt`.
 
 ```sh
 export VITASDK=/usr/local/vitasdk   # VitaSDK 2026.08 channel
-vdpm install libvita2d mpg123 libvorbis libogg flac libpng zlib freetype libjpeg-turbo
+vdpm install libvita2d mpg123 libvorbis libogg flac libpng zlib freetype libjpeg-turbo bzip2
 mkdir build && cd build && cmake .. && make   # -> vibe.vpk
 ```
 
@@ -128,17 +151,14 @@ make -C tools/preview && tools/preview/vibe_preview docs/previews
 | `src/i18n.c` | UI strings for the nine languages |
 | `src/app.c`, `ui.c` | pages, touch/buttons, settings, FFT visualiser, icons |
 | `src/dsp.c` | equalizer, presets, audio enhancer, soft limiter |
-| `src/radio.c` | station list, folders, `.m3u` import |
-| `src/kbd.c` | on-screen keyboard for names and URLs |
-| `src/net_vita.c`, `net_host.c` | sceNet / sceHttp (Vita) and the no-network preview stub |
-| `src/dec_stream.c` | internet radio: HTTP stream into mpg123 (feed mode) |
-| `src/display_state.c` | screen state machine: active → dimming → off → waking |
-| `src/stats.c` | per-track play count and listening time |
-| `src/skin_*.c` | the four skins |
+| `src/playlists.c` | playlist storage, page rows and menus |
+| `src/kbd.c` | on-screen keyboard (English, digits, symbols) |
+| `src/cue.c` | CUE sheet parser, `album.cue#n` queue entries |
+| `src/skin_*.c` | skin renderers |
 
 ## How it was made
 
-Vibe was written end-to-end by an AI (Claude, by Anthropic) from a design brief and
+Vibe was originally written with AI assistance (Claude, by Anthropic) from a design brief and
 reference screenshots, then tested on hardware by the project owner. It is listed
 with the AI flag in NeoVitaDB.
 

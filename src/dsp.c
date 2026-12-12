@@ -34,7 +34,16 @@ static Mem g_m[NF][2];
 static int g_eq, g_enh;
 static float g_width = 1, g_gain = 1;
 static int g_ms;
-static int g_active;
+static int g_active, warmth;
+static float dc[2], dc_step;
+/* Asymmetric transfer introduces a second harmonic. Track and subtract
+   just the generated DC component, leaving the dry low end intact. */
+static float saturate(float x, int channel) {
+    float q = x * x;
+    float even = .095f * q / (1 + q);
+    dc[channel] += dc_step * (even - dc[channel]);
+    return x / sqrtf(1 + .20f*q) + even - dc[channel];
+}
 
 static void calc_peak(Coef *c, float f, float fs, float db) {
     float A = powf(10.0f, db / 40.0f), w = 2 * PIF * f / fs, cs = cosf(w), al = sinf(w) / 2.0f;
@@ -94,6 +103,15 @@ int dsp_preset_gains(int preset, int *db) {
     return 0;
 }
 
+/* Circular stereo delay followed by a 700 Hz one-pole filter. */
+static float delay[64][2], low[2], pole;
+static int head, length;
+static void clear_feed(void) {
+    memset(delay, 0, sizeof delay);
+    low[0] = low[1] = 0;
+    head = 0;
+}
+
 void dsp_configure(const DspParams *p, int rate) {
     float fs = rate > 0 ? (float)rate : 44100.0f, nyq = 0.45f * fs;
     memset(g_on, 0, sizeof g_on);
@@ -124,10 +142,18 @@ void dsp_configure(const DspParams *p, int rate) {
         g_ms = p->width != 100;
         g_gain = powf(10.0f, p->gain / 20.0f);
     }
-    g_active = g_eq || g_enh;
+    int n = p->crossfeed ? (int)(fs * .00025f + .5f) : 0;
+    if (n > 64) n = 64;
+    if (length != n) clear_feed();
+    length = n;
+    pole = 1 - expf(-2 * PIF * 700 / fs);
+    if (p->warmth != warmth) dc[0] = dc[1] = 0;
+    warmth = p->warmth;
+    dc_step = 1 - expf(-2 * PIF * 8 / fs);
+    g_active = warmth || g_eq || g_enh || length;
 }
 
-void dsp_reset(void) { memset(g_m, 0, sizeof g_m); }
+void dsp_reset(void) { dc[0] = dc[1] = 0; clear_feed(); memset(g_m, 0, sizeof g_m); }
 
 int dsp_enabled(void) { return g_active; }
 
@@ -148,6 +174,19 @@ void dsp_process(int16_t *s, int frames) {
         if (g_enh) {
             l *= g_gain;
             r *= g_gain;
+        }
+        if (length) {
+            for (int c = 0; c < 2; ++c)
+                low[c] += pole * (delay[head][c] - low[c]);
+            delay[head][0] = l;
+            delay[head][1] = r;
+            if (++head == length) head = 0;
+            l = .84f * l + .16f * low[1];
+            r = .84f * r + .16f * low[0];
+        }
+        if (warmth) {
+            l = saturate(l, 0);
+            r = saturate(r, 1);
         }
         s[2 * i] = to_s16(l);
         s[2 * i + 1] = to_s16(r);

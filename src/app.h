@@ -23,5 +23,10 @@ int app_busy_anim(void);   /* transitions, scrolling: wants 60 fps */
 void app_set_orientation(int o);
 void app_toast(const char *msg);
 void app_screen_off(void);
+void app_screen_wake(void);
+/* button presses while the screen is off: bound next/prev keys, optionally
+ * double press. 1 = the press was consumed (do not wake the screen for it) */
+unsigned app_pocket_input(unsigned down, int enabled, double now);
+int app_screen_off_keys(unsigned down, double now);
 
 #endif
