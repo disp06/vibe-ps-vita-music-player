@@ -15,6 +15,7 @@ enum {
 typedef struct {
     int skin;
     int warmth, visual;
+    int saver_delay, saver_key, scene;
     int crossfeed, hiss, tape, xeno;
     int dark;          /* 1 = dark (true black), 0 = light */
     int accent;        /* index into the skin's accent table */

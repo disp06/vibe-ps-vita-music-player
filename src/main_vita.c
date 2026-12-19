@@ -10,6 +10,7 @@
 #include <string.h>
 #include <time.h>
 #include "app.h"
+#include "saver.h"
 #include "display_state.h"
 #include "font.h"
 #include "gfx.h"
@@ -71,6 +72,7 @@ int main(void) {
     int swallow = 0; /* input that woke the screen is not passed on */
     double last = sys_time();
     ds_init(last);
+    ui.last_input=last;
     double screen_off_t = -1; /* when the screen (or the app) went away, -1 while visible */
     int was_playing = 0;
 
@@ -81,7 +83,8 @@ int main(void) {
         last = now;
 
         int playing = ui.ps.status == PS_PLAYING;
-        sys_tick(playing, 0, cfg.always_on);
+        int hold=cfg.always_on || ui.saver || (playing && saver_delay() && !ui.locked);
+        sys_tick(playing, 0, hold);
         int requested = sys_take_wake();
         SceCtrlData pad = {0};
         unsigned raw = prev_raw;
@@ -91,6 +94,7 @@ int main(void) {
         SceTouchData td = {0};
         sceTouchPeek(SCE_TOUCH_PORT_FRONT, &td, 1);
         int touching = td.reportNum > 0;
+        sys_sleep_poll(raw_down || touching);
         int blind = !sys_screen_on() && sys_foreground() && !swallow && cfg.soff_on;
         unsigned dmap = map_buttons(raw_down, cfg.orient, sys_enter_is_cross());
         unsigned unbound = app_pocket_input(dmap, blind, now);
@@ -99,7 +103,7 @@ int main(void) {
 
         /* display policy: see display_state.c */
         int want = ds_update(now, sys_screen_on(), any || (sys_screen_on() && playing && !was_playing), playing, sys_foreground(),
-                             cfg.always_on ? 0 : cfg.screen_off, now - ui.toast_t <= 2);
+                             hold ? 0 : cfg.screen_off, now - ui.toast_t <= 2);
         if (want && !sys_screen_on()) {
             app_screen_wake();
             blanked = 0;
@@ -109,7 +113,7 @@ int main(void) {
             sys_screen(0);
         }
         if (swallow && !raw && !touching) swallow = 0;
-        sys_tick(playing, any, cfg.always_on);
+        sys_tick(playing, any, hold);
 
         Input in;
         memset(&in, 0, sizeof in);
@@ -149,6 +153,7 @@ int main(void) {
         dark_elapsed = 0;
         was_playing = playing;
 
+        ui.t=now;
         app_input(&in);
         if (!sys_screen_on()) {
             was_playing = playing;

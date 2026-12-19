@@ -74,7 +74,7 @@ static Decoder g_dec;
 static int g_dec_open;
 static TrackInfo g_ti;
 static int g_decim = 1;
-static int g_status;
+static int g_status, folder_sleep, folder_finished;
 static int g_track_id;
 static uint8_t *g_cover;
 static int g_cover_size, g_cover_new;
@@ -210,9 +210,29 @@ static int open_track(int qi, int keep_ring) {
     return 0;
 }
 
+int player_folder_sleep(int enable) {
+    LOCK();
+    int active = enable && g_qn && g_status != PS_STOPPED;
+    folder_finished=0;
+    folder_sleep = active;
+    UNLOCK();
+    return active;
+}
+
+static int same_folder(const char *a, const char *b) {
+    const char *x = strrchr(a, '/'), *y = strrchr(b, '/');
+    if (!x || !y) return !x && !y;
+    return x-a == y-b && !strncmp(a,b,x-a+1);
+}
+
 /* auto: called at end of a track. returns queue index or -1 to stop */
 static int next_index(int from_user) {
     if (g_qn == 0) return -1;
+    if (!from_user && folder_sleep) {
+        int p = order_pos(g_qi)+1;
+        if (p>=g_qn || !same_folder(g_q[g_qi],g_q[g_order[p]])) return -1;
+        return g_order[p];
+    }
     if (!from_user && g_repeat == REPEAT_ONE) return g_qi;
     int p = order_pos(g_qi) + 1;
     if (p >= g_qn) {
@@ -229,6 +249,7 @@ static void advance(int from_user) {
      * track's tail plays out while the next file opens */
     int keep = !from_user && g_gapless;
     while (qi >= 0 && tries-- > 0) {
+        if (!from_user && folder_sleep && !same_folder(g_q[g_qi],g_q[qi])) break;
         if (open_track(qi, keep) == 0) {
             /* a pause requested while the file was opening wins over the
              * advance: stay paused at the new track instead of forcing play
@@ -239,9 +260,11 @@ static void advance(int from_user) {
             return;
         }
         int p = order_pos(qi) + 1;
-        if (p >= g_qn) { if (g_repeat == REPEAT_ALL || from_user) p = 0; else break; }
+        if (p >= g_qn) { if ((!folder_sleep && g_repeat == REPEAT_ALL) || from_user) p = 0; else break; }
         qi = g_order[p];
     }
+    folder_finished = folder_sleep && !from_user;
+    folder_sleep = 0;
     g_status = PS_STOPPED;
     g_rd = g_wr = 0;
 }
@@ -273,6 +296,7 @@ static int decode_thread(SceSize a, void *b) {
             }
         } else if (g_cmd == CMD_STOP) {
             g_cmd = CMD_NONE;
+            folder_sleep = g_track_done = 0;
             g_status = PS_STOPPED;
             if (g_dec_open) g_dec.seek(&g_dec, 0);
             g_rd = g_wr = 0;
@@ -476,6 +500,7 @@ void player_play_list(char **paths, char **names, int n, int start) {
     for (int i = 0; i < n; i++) g_q[i] = strdup(paths[i]);
     g_qname = names ? malloc(sizeof(char *) * (n ? n : 1)) : NULL;
     for (int i = 0; names && i < n; i++) g_qname[i] = names[i] ? strdup(names[i]) : NULL;
+    folder_sleep = 0;
     g_qn = n;
     make_order(start);
     g_cmd = CMD_LOAD;
@@ -578,6 +603,9 @@ void player_get(PlayerState *st) {
     LOCK();
     memset(st, 0, sizeof *st);
     st->status = g_status;
+    st->folder_sleep = folder_sleep;
+    st->folder_finished = folder_finished && g_status==PS_STOPPED && g_cmd==CMD_NONE;
+    folder_finished=0;
     st->track_id = g_track_id;
     st->shuffle = g_shuffle;
     st->repeat = g_repeat;
@@ -586,7 +614,7 @@ void player_get(PlayerState *st) {
     if (g_qn && g_qi < g_qn) {
         ti_set(st->path, g_q[g_qi], sizeof st->path);
         int n = next_index(0);
-        if (g_repeat == REPEAT_ONE) n = next_index(1);
+        if (!folder_sleep && g_repeat == REPEAT_ONE) n = next_index(1);
         if (n >= 0) stem(st->next_title, sizeof st->next_title, g_q[n]);
     }
     if (g_dec_open) {

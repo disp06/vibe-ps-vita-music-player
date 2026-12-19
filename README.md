@@ -1,10 +1,20 @@
 # Vibe — music player for PS Vita
 
-## Vibe 1.45
+## Vibe 1.47
 
 [Install the latest VPK](https://github.com/disp06/vibe-ps-vita-music-player/releases/latest/download/vibe.vpk) · [Full changelog and audio specifications](CHANGELOG.md)
 
 This build plays local files and playlists. Users who need Internet radio or WinAmp can still download [1.2.0](https://github.com/disp06/vibe-ps-vita-music-player/releases/tag/v.1.2.0).
+
+### Sleep timer
+- Choose a local clock time, a custom duration, 15, 30, 45, 60, 90 or 120 minutes, or the end of the current folder. Automatic folder completion follows playback order and overrides repeat. Manual Stop cancels folder sleep.
+- When the timer ends, Vibe stops playback and requests system suspend. Choose **Sleep test (15 sec)** to try it. **Last sleep check** reports whether Vibe received a system resume event.
+- Vibe retries once in the foreground after eight seconds without confirmation or after 20 seconds without input following a resume. Press a button or touch the screen to cancel the retry. A deliberate wake without detectable input can look like an unattended wake.
+
+### Full-screen visualizations
+- Classic LED, Aurora, Prism Bloom, Starflight, Liquid Orbit and Neon Tide use live audio, a 512-point FFT and procedural graphics.
+- Double-press Back (normally Circle) within 400 ms. Change the shortcut under **Settings → Screensaver**. Automatic start defaults to Off and supports delays from five seconds to ten minutes during playback.
+- Use Left/Right or tap an edge to switch scenes. Back or a center tap exits. Double-press Triangle within 400 ms to open Playlists.
 
 ### Screen-off playback
 
@@ -13,7 +23,7 @@ Use SELECT or the timer. With screen-off controls enabled, L/R skip tracks witho
 ### Hidden menus
 
 - **TPS-L2** — Hold L + R + SELECT together in Settings for three seconds. Repeat to exit. Switch tape hiss off under Sound → DSP.
-- **Engineering Mode** — Tap the Vibe 01.45 version in Settings → About ten times to see hardware and playback readings or toggle Analog Warmth.
+- **Engineering Mode** — Tap the Vibe 01.47 version in Settings → About ten times to see hardware and playback readings or toggle Analog Warmth.
 - **Xeno** — Tap the eye to cycle six visualizations.
 
 A lightweight native homebrew music player for the PlayStation Vita (tuned for the
@@ -125,7 +135,7 @@ Settings live in `ux0:data/Vibe/config.txt`.
 
 ## Building
 
-The published 1.45 VPK uses VitaSDK nightly-softfp with the product revision API. On older SDKs without `_vshSblAimgrGetPscode`, builds from main show `--` for the optional revision field. The model family still comes from `sceKernelGetModel`.
+The published 1.47 VPK uses VitaSDK nightly-softfp with the product revision API. On older SDKs without `_vshSblAimgrGetPscode`, builds from main show `--` for the optional revision field. The model family still comes from `sceKernelGetModel`.
 
 ```sh
 export VITASDK=/usr/local/vitasdk   # VitaSDK 2026.08 channel

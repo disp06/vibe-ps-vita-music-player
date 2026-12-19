@@ -22,19 +22,22 @@ typedef struct { float x, y, w, h; int act, param; } Hit;
 
 #define NBANDS 24
 #define NWAVE 256
-#define NSET_MAIN 6
+#define NSET_MAIN 8
 #define HITS_MAX 160
 
 /* settings sub lists (ui.set_mode) */
 enum { SET_MAIN = 0, SET_EQ = 1, SET_ENH = 2, SET_SCREEN = 3, SET_SOUND = 4,
-       SET_CONTROLS = 5, SET_REMAP = 6, SET_SOFF = 7, SET_DSP };
+       SET_CONTROLS = 5, SET_REMAP = 6, SET_SOFF = 7, SET_DSP, SET_SLEEP, SET_SAVER, SET_DURATION, SET_CLOCK };
 
 typedef struct UI {
     int W, H, land;
     double t;
     float dt;
     int page, prev_page;
-    int engineering, locked;
+    int engineering, locked, saver;
+    int hours, minutes;
+    double sleep_until, scene_start;
+    float spectrum[64], caps[64];
     float page_t;      /* 0..1 transition progress */
     int page_dir;      /* +1 moved right, -1 left */
     PlayerState ps;

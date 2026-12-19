@@ -22,7 +22,8 @@ void player_play_list(char **p, char **names, int n, int s) {}
 void player_set_dsp(const DspParams *p) {}
 int player_take_error(void) { return 0; }
 void player_toggle(void) {}
-void player_stop(void) {}
+static int stop_count;
+void player_stop(void) { stop_count++; }
 static int next_count, prev_count;
 void player_next(void) { next_count++; }
 void player_prev(void) {}
@@ -49,6 +50,10 @@ void player_viz(float *out, int n, float *l, float *r) {
 }
 
 /* ---- fake sys ---- */
+static int sleep_calls;
+void sys_timer_sleep(void) { sleep_calls++; }
+void sys_cancel_sleep(void) {}
+const char *sys_sleep_result(void) { return "No test yet"; }
 int sys_init(void) { return 0; }
 void sys_exit(void) {}
 void sys_tick(int a, int b, int c) {}
@@ -120,6 +125,14 @@ int main(int argc, char **argv) {
     static const int modes[] = {0, 3, 4, 5, 6, 7, 8};
     char name[512];
     int only = argc > 2 ? atoi(argv[2]) : -1;
+    if (only==8) {
+        for(int o=0;o<2;o++) for(int i=0;i<10;i++) {
+            ui.saver=i<6; cfg.scene=i%6; ui.set_mode=i<6?0:i+3;
+            snprintf(name,sizeof name,"%s/show%d_%d.png",outdir,o,i);
+            render(name,2,i<6?PAGE_PLAYING:PAGE_SETTINGS,o,1,4.0);
+        }
+        return 0;
+    }
     for (int s = 0; s <= SKIN_COUNT; s++) {
         if (only >= 0 && s != only) continue;
         cfg.tape = s == SKIN_COUNT;

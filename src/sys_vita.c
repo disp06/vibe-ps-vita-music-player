@@ -2,6 +2,10 @@
  * The background-playback recipe (SFO ATTRIBUTE 0x88008 + BGM port + answering
  * the shell's close event) follows ABSvita by DarthTigerson (MIT). */
 #include "sys.h"
+#include "sleep_guard.h"
+static SleepGuard guard;
+static int resumed, manual;
+static double send_after;
 #include "config.h"
 #include <psp2/kernel/sysmem.h>
 #include <psp2/avconfig.h>
@@ -26,6 +30,8 @@ static void restore_light(void) {
         restore_level = 0;
 }
 static int power_event(int id, int count, int flags, void *arg) {
+    if (flags & SCE_POWER_CB_SYSTEM_RESUME) resumed=1;
+    if (flags & (SCE_POWER_CB_BUTTON_PS_PRESS | SCE_POWER_CB_BUTTON_POWER_PRESS)) manual=1;
     if (!g_screen && (flags & (SCE_POWER_CB_BUTTON_PS_PRESS |
         SCE_POWER_CB_BUTTON_POWER_PRESS | SCE_POWER_CB_SYSTEM_RESUME |
         SCE_POWER_CB_APP_RESUME))) wake = 1;
@@ -44,6 +50,32 @@ static int g_perf = -1;
 static unsigned now_s(void) { return (unsigned)(sceKernelGetProcessTimeWide() / 1000000); }
 double sys_time(void) { return sceKernelGetProcessTimeWide() / 1e6; }
 
+static void request_sleep(void) {
+    g_awake=g_hold_oled=0;
+    g_last_active=now_s();
+    restore_light();
+    sleep_sent(&guard,sys_time());
+    scePowerRequestSuspend();
+}
+void sys_timer_sleep(void) {
+    guard=(SleepGuard){0};
+    resumed=manual=0;
+    /* Allow the decoder to process CMD_STOP and drain audio output. */
+    send_after=sys_time()+.3;
+}
+void sys_cancel_sleep(void) { guard.active=0; send_after=0; }
+const char *sys_sleep_result(void) { return sleep_result(&guard); }
+void sys_sleep_poll(int input) {
+    if (send_after && sys_time()>=send_after) {
+        send_after=0;
+        request_sleep();
+        resumed=manual=0;
+        return;
+    }
+    if (sleep_poll(&guard,sys_time(),resumed,input || manual,g_fg && !g_quit))
+        request_sleep();
+    resumed=manual=0;
+}
 /* own thread: the frame loop sleeps while the display is off */
 static int tick_thread(SceSize a, void *b) {
     for (;;) {
@@ -123,6 +155,7 @@ static void poll_events(void) {
 }
 
 void sys_tick(int playing, int input, int always_on) {
+    if (guard.active || send_after) playing=always_on=0;
     g_awake = playing;
     g_hold_oled = g_fg && ((always_on && g_screen) || (pocket && playing));
     if (playing || input || always_on) g_last_active = now_s();
@@ -195,6 +228,12 @@ void sys_perf(int level) {
 int sys_battery(void) { int p = scePowerGetBatteryLifePercent(); return p < 0 ? 100 : p; }
 int sys_charging(void) { return scePowerIsBatteryCharging() > 0; }
 int sys_enter_is_cross(void) { return g_cross; }
+
+int sys_local_seconds(void) {
+    SceDateTime t = {0};
+    sceRtcGetCurrentClockLocalTime(&t);
+    return 3600*t.hour + 60*t.minute + t.second;
+}
 
 void sys_clock(int *h, int *m) {
     SceDateTime t;

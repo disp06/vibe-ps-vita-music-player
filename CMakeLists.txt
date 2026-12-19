@@ -14,7 +14,7 @@ include("${VITASDK}/share/vita.cmake" REQUIRED)
 set(VITA_APP_NAME "Vibe")
 set(VITA_TITLEID  "VIBE00001")
 if(NOT DEFINED VIBE_VERSION)
-  set(VIBE_VERSION "01.45")
+  set(VIBE_VERSION "01.47")
 endif()
 set(VITA_VERSION "${VIBE_VERSION}")
 # ATTRIBUTE: 0x8000 no communication zone, 0x8 keep running when deactivated
@@ -26,7 +26,7 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Os -ffunction-sections -fdata-sections -ffa
 
 set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--gc-sections")
 add_executable(vibe
-  src/main_vita.c src/app.c src/panel.c src/ui.c src/font.c src/shape.c src/i18n.c src/gfx_common.c src/gfx_vita.c
+  src/main_vita.c src/app.c src/panel.c src/saver.c src/ui.c src/font.c src/shape.c src/i18n.c src/gfx_common.c src/gfx_vita.c
   src/skin_metro.c src/skin_retro.c src/skin_minimal.c
   src/player.c src/decoder.c src/dec_mp3.c src/dec_ogg.c src/dec_flac.c src/dec_wav.c
   src/cue.c src/playlists.c src/display_state.c src/stats.c

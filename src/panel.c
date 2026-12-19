@@ -53,7 +53,7 @@ void panel_draw(void) {
         return;
     }
     char text[128], rev[16]="--", battery[24]="--", bitrate[32]="--";
-    font_draw(FONT_MONO,16,36,23,mint,"WOLFSON DAC   /   VIBE 01.45");
+    font_draw(FONT_MONO,16,36,23,mint,"WOLFSON DAC   /   VIBE 01.47");
     font_draw_right(FONT_REGULAR,18,w-36,20,gray,"Back");
     font_draw(FONT_REGULAR,30,35,50,white,"Engineering Mode");
     if (revision>=0) snprintf(rev,sizeof rev,"%04X",revision);

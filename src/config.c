@@ -46,7 +46,7 @@ unsigned keymap_default(int action) {
     }
 }
 
-#define INT_KEYS(X) X(warmth) X(visual) X(crossfeed) X(hiss) X(tape) X(xeno) X(skin) X(dark) X(accent) X(orient) X(screen_off) X(always_on) \
+#define INT_KEYS(X) X(saver_delay) X(saver_key) X(scene) X(warmth) X(visual) X(crossfeed) X(hiss) X(tape) X(xeno) X(skin) X(dark) X(accent) X(orient) X(screen_off) X(always_on) \
     X(pixel_shift) X(fps60) X(shuffle) X(repeat) X(gapless) X(lang) \
     X(eq_on) X(eq_preset) X(enh_on) X(enh_bass) X(enh_width) X(enh_clarity) X(enh_gain) X(power_save) \
     X(soff_on) X(soff_next) X(soff_prev)
@@ -96,6 +96,9 @@ void config_load(const char *path) {
     cfg.enh_clarity = clampi(cfg.enh_clarity, 0, 10);
     cfg.enh_gain = clampi(cfg.enh_gain, -12, 6);
     cfg.xeno = 1;
+    cfg.saver_delay = clampi(cfg.saver_delay,0,8);
+    cfg.saver_key = clampi(cfg.saver_key,0,7);
+    cfg.scene = clampi(cfg.scene,0,5);
     cfg.visual = clampi(cfg.visual, 0, 5);
     cfg.warmth = !!cfg.warmth;
     cfg.gapless = clampi(cfg.gapless, 0, 1);

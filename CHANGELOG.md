@@ -1,5 +1,25 @@
 # Changelog
 
+## Vibe 1.47 · 19 December 2026
+
+Install **vibe.vpk** with VitaShell. Title ID `VIBE00001`, package version `01.47`. This includes the 1.46 visualization and timer changes.
+
+### Sleep timer
+- Choose a local clock time, a custom duration, 15, 30, 45, 60, 90 or 120 minutes, or the end of the current folder. Automatic folder completion follows playback order and overrides repeat. Manual Stop cancels folder sleep.
+- When the timer ends, Vibe stops playback and requests system suspend. Choose **Sleep test (15 sec)** to try it. **Last sleep check** reports whether Vibe received a system resume event.
+- Vibe retries once in the foreground after eight seconds without confirmation or after 20 seconds without input following a resume. Press a button or touch the screen to cancel the retry. A deliberate wake without detectable input can look like an unattended wake.
+
+### Full-screen visualizations
+- Classic LED, Aurora, Prism Bloom, Starflight, Liquid Orbit and Neon Tide use live audio, a 512-point FFT and procedural graphics.
+- Double-press Back (normally Circle) within 400 ms. Change the shortcut under **Settings → Screensaver**. Automatic start defaults to Off and supports delays from five seconds to ten minutes during playback.
+- Use Left/Right or tap an edge to switch scenes. Back or a center tap exits. Double-press Triangle within 400 ms to open Playlists.
+
+### Settings and shortcuts
+- About is now the last Settings entry. Tap the version ten times for Engineering Mode. Hold L + R + SELECT in Settings for three seconds for TPS-L2 mode.
+- With screen-off controls enabled, mapped skips leave the display dark. Wake to see the track lock screen. With controls disabled, wake returns directly to your previous page.
+
+**vibe.vpk** · 2,168,649 bytes · SHA-256 `41b6935ac63ce95b681c56ece6cd109462ee99a01ebac4689a59091df7c050fa`
+
 ## Vibe 1.45 · 12 December 2026
 
 **Install `vibe.vpk` with VitaShell.** This release keeps title ID `VIBE00001` and uses Vita package version `01.45`. Music stays on your storage. Vibe starts in `ux0:music` and also browses `uma0:`.

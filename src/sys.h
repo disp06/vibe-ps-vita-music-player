@@ -4,6 +4,10 @@
 /* UI: animated, IDLE: static UI, ECO: screen off/background, SAVE: opt-in power saving while playing with the screen off */
 enum { PERF_UI = 0, PERF_IDLE = 1, PERF_ECO = 2, PERF_SAVE = 3 };
 
+void sys_timer_sleep(void);
+void sys_cancel_sleep(void);
+const char *sys_sleep_result(void);
+void sys_sleep_poll(int input);
 int sys_init(void);
 void sys_exit(void);
 /* call every loop iteration; playing keeps the console out of standby,
@@ -19,6 +23,7 @@ int sys_screen_on(void);
 void sys_perf(int level);
 int sys_battery(void);
 int sys_charging(void);
+int sys_local_seconds(void);
 void sys_clock(int *h, int *m);
 int sys_enter_is_cross(void);
 double sys_time(void);        /* seconds, monotonic */

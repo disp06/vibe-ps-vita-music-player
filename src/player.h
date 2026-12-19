@@ -7,7 +7,7 @@ enum { PS_STOPPED = 0, PS_PLAYING = 1, PS_PAUSED = 2 };
 enum { REPEAT_OFF = 0, REPEAT_ONE = 1, REPEAT_ALL = 2 };
 
 typedef struct {
-    int status;
+    int status, folder_sleep, folder_finished;
     int track_id; /* bumps on every new track */
     char path[512];
     char title[256], artist[256], album[256];
@@ -27,6 +27,7 @@ void player_set_dsp(const DspParams *p);   /* equalizer and enhancer settings */
 int player_take_error(void);               /* 1 once after a track failed to open */
 void player_toggle(void);
 void player_stop(void);
+int player_folder_sleep(int enable);
 void player_next(void);
 void player_prev(void);
 void player_prev_track(void);

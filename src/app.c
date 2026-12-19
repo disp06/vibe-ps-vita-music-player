@@ -1,6 +1,7 @@
 /* Platform-independent application logic: pages, input, settings, playlists, visualiser */
 #include "app.h"
 #include "panel.h"
+#include "saver.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -322,11 +323,14 @@ static void enter_sub(int mode) {
 /* back (O) climbs the sub list chain: equalizer/enhancer belong to "sound",
  * remap and screen-off keys belong to "controls", the rest go to the main list */
 static void leave_sub(void) {
-    static const int parent[9] = {[SET_DSP] = SET_SOUND, [SET_MAIN] = SET_MAIN, [SET_EQ] = SET_SOUND, [SET_ENH] = SET_SOUND,
+    static const int parent[SET_CLOCK+1] = {[SET_DURATION]=SET_SLEEP, [SET_CLOCK]=SET_SLEEP, [SET_DSP] = SET_SOUND, [SET_MAIN] = SET_MAIN, [SET_EQ] = SET_SOUND, [SET_ENH] = SET_SOUND,
                                   [SET_SCREEN] = SET_MAIN, [SET_SOUND] = SET_MAIN, [SET_CONTROLS] = SET_MAIN,
                                   [SET_REMAP] = SET_CONTROLS, [SET_SOFF] = SET_CONTROLS};
-    ui.set_mode = parent[ui.set_mode];
-    ui.set_sel = ui.set_return;
+    int child=ui.set_mode;
+    ui.set_mode = parent[child];
+    ui.set_sel = child==SET_CLOCK?1:child==SET_DURATION?2:child==SET_SLEEP?5:child==SET_SAVER?6:
+                 child==SET_SCREEN?0:child==SET_SOUND?1:child==SET_CONTROLS?2:ui.set_return;
+    ui.set_scroll=0;
     ui.capture = -1;
     ensure_visible();
 }
@@ -401,7 +405,7 @@ static void main_change(int i, int d) {
  * inside "sound" and "controls") */
 static int is_sub_row(int i) {
     switch (ui.set_mode) {
-    case SET_MAIN: return i <= 2;
+    case SET_MAIN: return i <= 2 || i==5 || i==6;
     case SET_SOUND: return i <= 1 || i == 3;
     case SET_CONTROLS: return 1;
     default: return 0;
@@ -410,7 +414,7 @@ static int is_sub_row(int i) {
 
 static int sub_target(int i) {
     switch (ui.set_mode) {
-    case SET_MAIN: return i == 0 ? SET_SCREEN : i == 1 ? SET_SOUND : SET_CONTROLS;
+    case SET_MAIN: return i==5?SET_SLEEP:i==6?SET_SAVER:i == 0 ? SET_SCREEN : i == 1 ? SET_SOUND : SET_CONTROLS;
     case SET_SOUND: return i == 3 ? SET_DSP : i == 0 ? SET_EQ : SET_ENH;
     case SET_CONTROLS: return i == 0 ? SET_REMAP : SET_SOFF;
     default: return SET_MAIN;
@@ -431,10 +435,50 @@ static void start_capture(int i) {
 
 static void settings_change(int i, int d);
 
+static void sleep_select(int i) {
+    static const int mins[]={0,0,0,15,30,45,60,90,120};
+    int seconds=0;
+    if (ui.set_mode==SET_SLEEP) {
+        if (i==1 || i==2) {
+            if (i==1) {
+                int target=(sys_local_seconds()/60+30)%1440;
+                ui.hours=target/60; ui.minutes=target%60;
+            } else { ui.hours=0; ui.minutes=20; }
+            enter_sub(i==1?SET_CLOCK:SET_DURATION);
+            return;
+        }
+        if (i==9) {
+            if (!player_folder_sleep(1)) { app_toast("Play a folder first"); return; }
+            sys_cancel_sleep();
+            ui.sleep_until=0;
+            app_toast("Sleep at folder end");
+            return;
+        }
+        if (i==11) { app_toast(sys_sleep_result()); return; }
+        seconds=i==10?15:mins[i]*60;
+    } else {
+        seconds=ui.hours*3600+ui.minutes*60;
+        if (ui.set_mode==SET_CLOCK) {
+            seconds-=sys_local_seconds();
+            if (seconds<=0) seconds+=86400;
+        } else if (!seconds) { app_toast("Choose at least one minute"); return; }
+        leave_sub();
+    }
+    sys_cancel_sleep();
+    player_folder_sleep(0);
+    ui.sleep_until=seconds?ui.t+seconds:0;
+    app_toast(seconds?"Sleep timer started":"Sleep timer off");
+}
+
 static void settings_activate(int i) {
+    if (ui.set_mode==SET_SLEEP || ((ui.set_mode==SET_DURATION || ui.set_mode==SET_CLOCK) && i==2)) {
+        sleep_select(i);
+        return;
+    }
+    if (ui.set_mode==SET_SAVER && !i) { saver_start(); return; }
     static int taps;
     static double tapped;
-    if (ui.set_mode == SET_MAIN && i == 5) {
+    if (ui.set_mode == SET_MAIN && i == 7) {
         if (ui.t-tapped > 2) taps = 0;
         tapped = ui.t;
         if (++taps == 10) {
@@ -508,6 +552,17 @@ static void enh_change(int i, int d) {
 
 static void settings_change(int i, int d) {
     switch (ui.set_mode) {
+    case SET_DURATION: case SET_CLOCK:
+        if (!i) ui.hours=(ui.hours+d+24)%24;
+        if (i==1) ui.minutes=(ui.minutes+d+60)%60;
+        break;
+    case SET_SLEEP: break;
+    case SET_SAVER:
+        if(i==1) cfg.scene=(cfg.scene+d+6)%6;
+        if(i==2) cfg.saver_delay=(cfg.saver_delay+d+9)%9;
+        if(i==3) cfg.saver_key=(cfg.saver_key+d+8)%8;
+        save();
+        break;
     case SET_EQ: eq_change(i, d); break;
     case SET_ENH: enh_change(i, d); break;
     case SET_SCREEN: screen_change(i, d); break;
@@ -848,7 +903,31 @@ static int pressed(const Input *in, unsigned b) {
     return 0;
 }
 
+static unsigned pending;
+static double pressed_at;
+static int pending_page;
+static int saver_held;
+
 void app_input(const Input *in) {
+    if (ui.saver || saver_held) {
+        pending=0;
+        ui.last_input=ui.t;
+        if (!in->held && !in->touch && !in->down) saver_held=0;
+        if (saver_held || !ui.saver) return;
+        if (in->down || in->touch) {
+            int dir=(in->down&B_LEFT)?-1:(in->down&B_RIGHT)?1:0;
+            if (in->touch && in->tx<ui.W*.24f) dir=-1;
+            if (in->touch && in->tx>ui.W*.76f) dir=1;
+            if (dir) {
+                cfg.scene=(cfg.scene+dir+6)%6;
+                ui.scene_start=ui.t;
+                save();
+            } else ui.saver=0;
+            saver_held=1;
+        }
+        return;
+    }
+    if (ui.locked || ui.engineering || kb_active() || ui.capture>=0) pending=0;
     if (in->down || in->touch) ui.last_input = ui.t;
     static int panel_touch;
     if (ui.locked || ui.engineering || panel_touch) {
@@ -911,6 +990,37 @@ void app_input(const Input *in) {
         }
         return;
     }
+    /* Hold single presses until the second-tap window closes. */
+    Input filtered=*in;
+    unsigned special=B_TRIANGLE | saver_key();
+    unsigned hit=filtered.down & special;
+    if (pending && (pending_page!=ui.page || in->touch)) pending=0;
+    if (pending && hit==pending && ui.t-pressed_at<=.400001) {
+        pending=0;
+        if (hit==B_TRIANGLE) {
+            pl_picking=0;
+            pl_menu_close();
+            pl_set_current(-1);
+            ui.set_sel=0; ui.set_scroll=0;
+            goto_page(PAGE_PLAYLISTS);
+        } else {
+            saver_start();
+            saver_held=1;
+        }
+        return;
+    }
+    unsigned expired=0;
+    if (pending && (ui.t-pressed_at>.400001 || in->down)) {
+        expired=pending;
+        filtered.down |= pending;
+        pending=0;
+    }
+    if (hit && !(hit & (hit-1))) {
+        pending=hit; pending_page=ui.page; pressed_at=ui.t;
+        filtered.down &= ~hit;
+    }
+    filtered.down |= expired;
+    in=&filtered;
     touch(in);
     unsigned d = in->down;
     /* Defer individual shortcut keys until release to allow a staggered chord. */
@@ -1002,8 +1112,9 @@ void app_input(const Input *in) {
         if (pressed(in, B_UP) && ui.set_sel > 0) ui.set_sel--, ensure_visible();
         if (pressed(in, B_DOWN) && ui.set_sel < set_count(PAGE_SETTINGS) - 1) ui.set_sel++, ensure_visible();
         if (d & B_OK) settings_activate(ui.set_sel);
-        if (d & B_RIGHT) settings_right(ui.set_sel);
-        if (d & B_LEFT) settings_change(ui.set_sel, -1);
+        int editing=ui.set_mode==SET_CLOCK || ui.set_mode==SET_DURATION;
+        if (editing ? pressed(in,B_RIGHT) : (d & B_RIGHT)) settings_right(ui.set_sel);
+        if (editing ? pressed(in,B_LEFT) : (d & B_LEFT)) settings_change(ui.set_sel,-1);
         if (d & B_BACK) {
             if (ui.set_mode) leave_sub();
             else goto_page(ui.prev_page == PAGE_SETTINGS ? PAGE_PLAYING : ui.prev_page);
@@ -1054,6 +1165,14 @@ static void update_viz(float dt) {
     }
     for (int i = 0; i < FFTN; i++) { re[i] = s[i] * win[i]; im[i] = 0; }
     fft(re, im);
+    if (ui.saver) for (int i=0;i<64;i++) {
+        int lo=1+i+i*i*191/4096, hi=1+i+1+(i+1)*(i+1)*191/4096;
+        float power=0;
+        for (int j=lo;j<hi;j++) power=fmaxf(power,re[j]*re[j]+im[j]*im[j]);
+        float v=playing?ui_clamp((10*log10f(power+1e-8f)+36)/76,0,1):0;
+        ui.spectrum[i]=fmaxf(v,ui.spectrum[i]-dt*1.9f);
+        ui.caps[i]=fmaxf(ui.spectrum[i],ui.caps[i]-dt*.45f);
+    }
     for (int b = 0; b < NBANDS; b++) {
         /* bins 1..255 spread logarithmically */
         int lo = (int)(1.5f * powf(170.0f, (float)b / NBANDS)), hi = (int)(1.5f * powf(170.0f, (float)(b + 1) / NBANDS));
@@ -1074,13 +1193,29 @@ static void update_viz(float dt) {
 void app_update(float dt, double now) {
     ui.dt = dt;
     ui.t = now;
+    int expired=ui.sleep_until>0 && now>=ui.sleep_until;
+    if (expired) {
+        ui.sleep_until=0;
+        player_stop();
+        ui.saver=0;
+        ui.last_input=now;
+        if (sys_visible()) app_toast("Sleep timer finished");
+    }
+    if (!sys_visible()) { pending=0; ui.saver=0; ui.last_input=now; }
     if (sys_visible()) panel_sample();
+
     player_get(&ui.ps);
     if (ui.ps.track_id != ui.track_seen) {
         ui.track_seen = ui.ps.track_id;
         ui.track_t = ui.t;
         ui.pos_smooth = ui.ps.pos;
         stats_play(ui.ps.path[0] ? ui.ps.path : NULL);
+    }
+    if (expired || ui.ps.folder_finished) {
+        ui.saver=0;
+        ui.last_input=now;
+        stats_save();
+        sys_timer_sleep();
     }
     if (ui.ps.status == PS_PLAYING) stats_tick(dt);
     if (ui.t - stat_save_t > 60) {
@@ -1125,12 +1260,18 @@ void app_update(float dt, double now) {
     }
     if (ui.sel >= ui.br.n) ui.sel = ui.br.n ? ui.br.n - 1 : 0;
     if (is_setlist(ui.page) && ui.set_sel >= n) ui.set_sel = n ? n - 1 : 0;
+    if (!ui_playing() || ui.locked || ui.engineering || kb_active() || ui.capture>=0)
+        ui.last_input=now;
+    if (!ui.saver && saver_delay() && now-ui.last_input>=saver_delay() && !pending && !t_active)
+        saver_start();
     update_viz(dt);
+    if(ui.saver && cfg.scene==5) saver_sample();
 }
 
 void app_draw(void) {
     ui.nhits = 0;
     ui.hits_on = 1;
+    if (ui.saver) { saver_draw(); ui.hits_on=0; return; }
     if (ui.locked || ui.engineering) { panel_draw(); ui.hits_on=0; return; }
     g_skin->draw(&ui);
     ui.hits_on = 1;
