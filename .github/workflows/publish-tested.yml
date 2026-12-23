@@ -1,0 +1,19 @@
+name: Publish tested Vibe 1.57
+on:
+  push:
+    branches: [publish-v1.57]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and publish the tested VPK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo '92354d5a4a8610967d629496ec3c56c65995a0a08b0ab374f15d8f43f3902e32  vibe.vpk' | sha256sum -c -
+          gh release create v1.57 vibe.vpk --target 38fbdd52f4ebd4ba86520f854a772aa20e763bf1 --title "Vibe 1.57 — Extensions Store and vector fonts" --notes-file release-notes.md --latest
