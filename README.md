@@ -1,8 +1,10 @@
 # Vibe — music player for PS Vita
 
-## Vibe 1.47
+## Vibe 1.57
 
 [Install the latest VPK](https://github.com/disp06/vibe-ps-vita-music-player/releases/latest/download/vibe.vpk) · [Full changelog and audio specifications](CHANGELOG.md)
+
+Download six additional skins and the Geiss screensaver from **Settings → Extensions Store → Update repo → Add/Del extensions**. Installed packages work offline. See [Extensions Store](EXTENSIONS.md) for details.
 
 This build plays local files and playlists. Users who need Internet radio or WinAmp can still download [1.2.0](https://github.com/disp06/vibe-ps-vita-music-player/releases/tag/v.1.2.0).
 
@@ -23,7 +25,7 @@ Use SELECT or the timer. With screen-off controls enabled, L/R skip tracks witho
 ### Hidden menus
 
 - **TPS-L2** — Hold L + R + SELECT together in Settings for three seconds. Repeat to exit. Switch tape hiss off under Sound → DSP.
-- **Engineering Mode** — Tap the Vibe 01.47 version in Settings → About ten times to see hardware and playback readings or toggle Analog Warmth.
+- **Engineering Mode** — Tap the Vibe 01.57 version in Settings → About ten times to see hardware and playback readings or toggle Analog Warmth.
 - **Xeno** — Tap the eye to cycle six visualizations.
 
 A lightweight native homebrew music player for the PlayStation Vita (tuned for the
@@ -135,11 +137,11 @@ Settings live in `ux0:data/Vibe/config.txt`.
 
 ## Building
 
-The published 1.47 VPK uses VitaSDK nightly-softfp with the product revision API. On older SDKs without `_vshSblAimgrGetPscode`, builds from main show `--` for the optional revision field. The model family still comes from `sceKernelGetModel`.
+The 1.57 build uses hard-float VitaSDK and Python 3. See [build and extension notes](EXTENSIONS.md). On older SDKs without `_vshSblAimgrGetPscode`, builds from main show `--` for the optional revision field. The model family still comes from `sceKernelGetModel`.
 
 ```sh
 export VITASDK=/usr/local/vitasdk   # VitaSDK 2026.08 channel
-vdpm install libvita2d mpg123 libvorbis libogg flac libpng zlib freetype libjpeg-turbo bzip2
+vdpm install libvita2d mpg123 libvorbis libogg flac libpng zlib libjpeg-turbo bzip2 curl-mbedtls mbedtls zstd
 mkdir build && cd build && cmake .. && make   # -> vibe.vpk
 ```
 

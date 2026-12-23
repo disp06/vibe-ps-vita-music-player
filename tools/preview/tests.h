@@ -77,8 +77,8 @@ static void self_test(void) {
     ui.set_scroll = 0;
     ui.hits_on=1;
     ui.nhits=0;
-    ui_list_area(0,80,960,440,55);
-    Input tap = {.touch=1,.tx=100,.ty=492};
+    ui_list_area(0,80,960,450,50);
+    Input tap = {.touch=1,.tx=100,.ty=505};
     for (int i=0;i<10;i++) {
         assert(!ui.engineering);
         ui.t=21+.25*i;

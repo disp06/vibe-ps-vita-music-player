@@ -1,3 +1,4 @@
+#include "es.h"
 /* Platform-independent application logic: pages, input, settings, playlists, visualiser */
 #include "app.h"
 #include "panel.h"
@@ -36,7 +37,7 @@ static int pl_picking, pl_pick_pl;
 /* listening statistics: last save time */
 static double stat_save_t;
 
-static const Skin *skin(void) { return cfg.tape ? &skin_tape : g_skins[cfg.skin]; }
+static const Skin *skin(void) { return cfg.tape ? &skin_tape : cfg.skin>=4?&skin_minimal:g_skins[cfg.skin]; }
 
 static int is_setlist(int p) { return p == PAGE_SETTINGS || p == PAGE_PLAYLISTS; }
 
@@ -86,6 +87,7 @@ static void apply_dsp(void) {
 void app_init(const char *data_dir) {
     snprintf(g_cfg_path, sizeof g_cfg_path, "%s/config.txt", data_dir);
     config_load(g_cfg_path);
+    es_init();
     char rp[600];
     snprintf(rp, sizeof rp, "%s/playlists.txt", data_dir);
     pl_load(rp);
@@ -110,6 +112,7 @@ void app_init(const char *data_dir) {
 }
 
 void app_shutdown(void) {
+    es_close();
     snprintf(cfg.last_dir, sizeof cfg.last_dir, "%s", ui.br.path);
     config_save(g_cfg_path);
     pl_save();
@@ -327,6 +330,11 @@ static void leave_sub(void) {
                                   [SET_SCREEN] = SET_MAIN, [SET_SOUND] = SET_MAIN, [SET_CONTROLS] = SET_MAIN,
                                   [SET_REMAP] = SET_CONTROLS, [SET_SOFF] = SET_CONTROLS};
     int child=ui.set_mode;
+    if(child>=SET_ES){
+        ui.set_mode=child==SET_ES?SET_MAIN:child==SET_CATS?SET_ES:child==SET_ITEM?es_parent():SET_CATS;
+        ui.set_sel=child==SET_ES?7:child==SET_ITEM?ui.set_return:child==SET_SKINS?0:1;
+        ui.set_scroll=0;ensure_visible();return;
+    }
     ui.set_mode = parent[child];
     ui.set_sel = child==SET_CLOCK?1:child==SET_DURATION?2:child==SET_SLEEP?5:child==SET_SAVER?6:
                  child==SET_SCREEN?0:child==SET_SOUND?1:child==SET_CONTROLS?2:ui.set_return;
@@ -344,7 +352,7 @@ static void load_preset(int p) {
 /* rows of the "screen" sub list: everything display related */
 static void screen_change(int i, int d) {
     switch (i) {
-    case 0: cfg.tape = 0; cfg.xeno = 1; apply_dsp(); cfg.skin = (cfg.skin + d + SKIN_COUNT) % SKIN_COUNT; apply_skin(); break;
+    case 0: cfg.tape = 0; cfg.xeno = 1; apply_dsp(); cfg.skin = es_skin(cfg.skin,d); apply_skin(); break;
     case 1: cfg.dark ^= 1; break;
     case 2: cfg.accent = (cfg.accent + d + 6) % 6; break;
     case 3: app_set_orientation((cfg.orient + d + 3) % 3); break;
@@ -471,6 +479,12 @@ static void sleep_select(int i) {
 }
 
 static void settings_activate(int i) {
+    if(ui.set_mode>=SET_ES||(ui.set_mode==SET_MAIN&&i==7)){
+        int next=es_action(i);
+        if(next>0)enter_sub(next);
+        if(next<0){leave_sub();apply_skin();save();}
+        return;
+    }
     if (ui.set_mode==SET_SLEEP || ((ui.set_mode==SET_DURATION || ui.set_mode==SET_CLOCK) && i==2)) {
         sleep_select(i);
         return;
@@ -478,7 +492,7 @@ static void settings_activate(int i) {
     if (ui.set_mode==SET_SAVER && !i) { saver_start(); return; }
     static int taps;
     static double tapped;
-    if (ui.set_mode == SET_MAIN && i == 7) {
+    if (ui.set_mode == SET_MAIN && i == 8) {
         if (ui.t-tapped > 2) taps = 0;
         tapped = ui.t;
         if (++taps == 10) {
@@ -519,6 +533,7 @@ static void settings_activate(int i) {
 }
 
 static void settings_right(int i) {
+    if(ui.set_mode>=SET_ES||(ui.set_mode==SET_MAIN&&i==7)){settings_activate(i);return;}
     if (is_sub_row(i)) settings_activate(i);
     else settings_change(i, 1);
 }
@@ -551,6 +566,7 @@ static void enh_change(int i, int d) {
 }
 
 static void settings_change(int i, int d) {
+    if(ui.set_mode>=SET_ES)return;
     switch (ui.set_mode) {
     case SET_DURATION: case SET_CLOCK:
         if (!i) ui.hours=(ui.hours+d+24)%24;
@@ -558,7 +574,7 @@ static void settings_change(int i, int d) {
         break;
     case SET_SLEEP: break;
     case SET_SAVER:
-        if(i==1) cfg.scene=(cfg.scene+d+6)%6;
+        if(i==1) cfg.scene=(cfg.scene+d+es_scenes())%es_scenes();
         if(i==2) cfg.saver_delay=(cfg.saver_delay+d+9)%9;
         if(i==3) cfg.saver_key=(cfg.saver_key+d+8)%8;
         save();
@@ -919,7 +935,7 @@ void app_input(const Input *in) {
             if (in->touch && in->tx<ui.W*.24f) dir=-1;
             if (in->touch && in->tx>ui.W*.76f) dir=1;
             if (dir) {
-                cfg.scene=(cfg.scene+dir+6)%6;
+                cfg.scene=(cfg.scene+dir+es_scenes())%es_scenes();
                 ui.scene_start=ui.t;
                 save();
             } else ui.saver=0;
@@ -1164,6 +1180,18 @@ static void update_viz(float dt) {
         ui.wave[i] += (v - ui.wave[i]) * 0.6f;
     }
     for (int i = 0; i < FFTN; i++) { re[i] = s[i] * win[i]; im[i] = 0; }
+    if(ui.saver && cfg.scene==6){
+        /* Geiss uses the waveform and a one-pole bass envelope only. */
+        static float low;
+        float peak=0;
+        for(int i=0;i<FFTN;i++){
+            low+=.022f*((playing?s[i]:0)-low);
+            peak=fmaxf(peak,fabsf(low));
+        }
+        float v=fmaxf(ui.bands[1]-dt*1.8f,fminf(1,peak*2));
+        ui.bands[1]=ui.bands[2]=ui.bands[3]=v;
+        return;
+    }
     fft(re, im);
     if (ui.saver) for (int i=0;i<64;i++) {
         int lo=1+i+i*i*191/4096, hi=1+i+1+(i+1)*(i+1)*191/4096;
@@ -1191,6 +1219,7 @@ static void update_viz(float dt) {
 }
 
 void app_update(float dt, double now) {
+    if(es_poll(0)){if(ui.set_mode==SET_ITEM)leave_sub();apply_skin();}
     ui.dt = dt;
     ui.t = now;
     int expired=ui.sleep_until>0 && now>=ui.sleep_until;

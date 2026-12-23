@@ -1,3 +1,4 @@
+#include "es.h"
 /* Optional style: clean minimal player. Flat, quiet, big artwork, one accent. */
 #include <math.h>
 #include <stdio.h>
@@ -11,11 +12,11 @@ static float g_alpha = 1, g_oy;
 static float g_tab_x, g_tab_w;
 
 static uint32_t A(uint32_t c) { return col_alpha(c, g_alpha); }
-static uint32_t BG(void) { if (cfg.tape) return col_hex(0x102c51); if (cfg.skin == SKIN_XENO) return col_hex(0x050b18); return cfg.dark ? RGB(0, 0, 0) : col_hex(0xF5F5F3); }
-static uint32_t FG(void) { if (cfg.tape) return col_hex(0xf1f3ea); if (cfg.skin == SKIN_XENO) return col_hex(0xdcfff8); return cfg.dark ? col_hex(0xF2F2F2) : col_hex(0x161616); }
-static uint32_t SUB(void) { if (cfg.tape) return col_hex(0xb4cbe0); if (cfg.skin == SKIN_XENO) return col_hex(0x99baba); return cfg.dark ? col_hex(0x8A8A8A) : col_hex(0x7A7A7A); }
-static uint32_t LINE(void) { if (cfg.tape) return col_hex(0x52759a); if (cfg.skin == SKIN_XENO) return col_hex(0x234249); return cfg.dark ? col_hex(0x262626) : col_hex(0xDDDDDA); }
-static uint32_t ACC(void) { if (cfg.tape) return col_hex(0xff6724); if (cfg.skin == SKIN_XENO) return col_hex(0x18b895); return col_hex(k_acc[cfg.accent % 6]); }
+static uint32_t BG(void) { if(cfg.skin>=4&&!cfg.tape)return es_color(0); if (cfg.tape) return col_hex(0x102c51); if (cfg.skin == SKIN_XENO) return col_hex(0x050b18); return cfg.dark ? RGB(0, 0, 0) : col_hex(0xF5F5F3); }
+static uint32_t FG(void) { if(cfg.skin>=4&&!cfg.tape)return es_color(1); if (cfg.tape) return col_hex(0xf1f3ea); if (cfg.skin == SKIN_XENO) return col_hex(0xdcfff8); return cfg.dark ? col_hex(0xF2F2F2) : col_hex(0x161616); }
+static uint32_t SUB(void) { if(cfg.skin>=4&&!cfg.tape)return es_color(2); if (cfg.tape) return col_hex(0xb4cbe0); if (cfg.skin == SKIN_XENO) return col_hex(0x99baba); return cfg.dark ? col_hex(0x8A8A8A) : col_hex(0x7A7A7A); }
+static uint32_t LINE(void) { if(cfg.skin>=4&&!cfg.tape)return es_color(3); if (cfg.tape) return col_hex(0x52759a); if (cfg.skin == SKIN_XENO) return col_hex(0x234249); return cfg.dark ? col_hex(0x262626) : col_hex(0xDDDDDA); }
+static uint32_t ACC(void) { if(cfg.skin>=4&&!cfg.tape)return es_color(4); if (cfg.tape) return col_hex(0xff6724); if (cfg.skin == SKIN_XENO) return col_hex(0x18b895); return col_hex(k_acc[cfg.accent % 6]); }
 
 static void pill(float x, float y, float w, float h, uint32_t c) {
     float r = h / 2;
@@ -167,6 +168,7 @@ static void xeno(float x,float y,float s) {
 }
 
 static void art(float x, float y, float s) {
+    if(cfg.skin>=4&&!cfg.tape){es_art(x,y,s,g_alpha);return;}
     if (cfg.tape) { cassette(x,y,s); return; }
     if (cfg.skin == SKIN_XENO) { xeno(x,y,s); return; }
     if (ui.cover) gfx_tex_draw(ui.cover, 0, 0, gfx_tex_w(ui.cover), gfx_tex_h(ui.cover), x, y, s, s, A(RGB(255, 255, 255)));
@@ -269,7 +271,7 @@ static void page_library(void) {
         g_alpha *= e;
         Entry *en = &ui.br.e[i];
         int sel = i == ui.sel;
-        if (sel) { gfx_rect(0, y, W, rh, A((cfg.dark || cfg.tape || cfg.skin == SKIN_XENO) ? col_hex(0x141414) : col_hex(0xE8E8E5))); gfx_rect(0, y, 4, rh, A(ACC())); }
+        if (sel) { gfx_rect(0, y, W, rh, A(cfg.skin>=4&&!cfg.tape?col_mix(BG(),FG(),.13f):(cfg.dark || cfg.tape || cfg.skin == SKIN_XENO) ? col_hex(0x141414) : col_hex(0xE8E8E5))); gfx_rect(0, y, 4, rh, A(ACC())); }
         float cy = y + rh / 2;
         if (en->is_dir) icon_folder(x + 14, cy, 12, A(sel ? ACC() : SUB()));
         else icon_note(x + 14, cy, 13, A(sel ? ACC() : SUB()));
@@ -293,7 +295,7 @@ static void page_library(void) {
     if (!ui.br.n) font_draw(FONT_REGULAR, 18, x, ly + 12, A(SUB()), tr(S_NO_FILES));
     /* mini player */
     float my = H - mini;
-    gfx_rect(0, my, W, mini, A((cfg.dark || cfg.tape || cfg.skin == SKIN_XENO) ? col_hex(0x0E0E0E) : col_hex(0xEBEBE8)));
+    gfx_rect(0, my, W, mini, A(cfg.skin>=4&&!cfg.tape?col_mix(BG(),FG(),.13f):(cfg.dark || cfg.tape || cfg.skin == SKIN_XENO) ? col_hex(0x0E0E0E) : col_hex(0xEBEBE8)));
     gfx_rect(0, my, W * ui_progress(), 2, A(ACC()));
     ui_seek_area(0, my, W, 2);
     art(16, my + 12, mini - 24);
@@ -319,7 +321,7 @@ static void page_settings(int page) {
         float y = ly + i * rh - ui.set_scroll;
         if (y + rh < ly || y > ly + lh) continue;
         int sel = i == ui.set_sel;
-        if (sel) { gfx_rect(0, y, W, rh, A((cfg.dark || cfg.tape || cfg.skin == SKIN_XENO) ? col_hex(0x141414) : col_hex(0xE8E8E5))); gfx_rect(0, y, 4, rh, A(ACC())); }
+        if (sel) { gfx_rect(0, y, W, rh, A(cfg.skin>=4&&!cfg.tape?col_mix(BG(),FG(),.13f):(cfg.dark || cfg.tape || cfg.skin == SKIN_XENO) ? col_hex(0x141414) : col_hex(0xE8E8E5))); gfx_rect(0, y, 4, rh, A(ACC())); }
         char v[96];
         set_value(page, i, v, sizeof v);
         float ty = ui.land ? y + (rh - 22) / 2 : y + 12;

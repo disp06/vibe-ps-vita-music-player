@@ -1,3 +1,4 @@
+#include "../../src/i18n.h"
 /* Desktop preview: renders every skin/page/orientation to PNG with fake player
  * data, so layouts can be reviewed without a Vita. Build: make -C tools/preview */
 #include <math.h>
@@ -125,6 +126,40 @@ int main(int argc, char **argv) {
     static const int modes[] = {0, 3, 4, 5, 6, 7, 8};
     char name[512];
     int only = argc > 2 ? atoi(argv[2]) : -1;
+    if(only==11){
+        for(int i=0;i<4;i++){
+            cfg.lang=i%2;ui.set_mode=i<2?SET_MAIN:SET_SCREEN;ui.set_sel=0;
+            snprintf(name,sizeof name,"%s/screen%d.png",outdir,i);
+            render(name,i<2?0:2,PAGE_SETTINGS,0,1,4.0);
+        }return 0;
+    }
+    if(only==10){
+        for(cfg.lang=0;cfg.lang<LANG_COUNT;cfg.lang++){
+            for(ui.set_mode=SET_MAIN;ui.set_mode<=SET_ITEM;ui.set_mode++){
+                for(int i=0;i<set_count(PAGE_SETTINGS);i++){
+                    char v[256]={0};
+                    set_value(PAGE_SETTINGS,i,v,sizeof v);
+                    printf("ROW\t%d\t%d\t%s\t%s\n",cfg.lang,ui.set_mode,set_label(PAGE_SETTINGS,i),v);
+                }
+            }
+            ui.set_mode=SET_MAIN;ui.set_sel=0;
+            font_frame_begin();
+            snprintf(name,sizeof name,"%s/lang%d.png",outdir,cfg.lang);
+            render(name,2,PAGE_SETTINGS,0,1,4.0);
+        }
+        return 0;
+    }
+    if(only==9){
+        ui.set_mode=SET_SKINS;ui.set_sel=0;
+        snprintf(name,sizeof name,"%s/theme7.png",outdir);
+        render(name,4,PAGE_SETTINGS,0,1,4.0);ui.set_mode=0;
+        for(int i=0;i<7;i++){
+            snprintf(name,sizeof name,"%s/theme%d.png",outdir,i);
+            ui.saver=i==6;cfg.scene=ui.saver?6:0;
+            render(name,i==6?2:i+4,PAGE_PLAYING,0,1,4.0);
+        }
+        return 0;
+    }
     if (only==8) {
         for(int o=0;o<2;o++) for(int i=0;i<10;i++) {
             ui.saver=i<6; cfg.scene=i%6; ui.set_mode=i<6?0:i+3;

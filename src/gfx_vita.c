@@ -40,7 +40,7 @@ static void apply_matrix(int orient, float dx, float dy) {
 }
 
 int gfx_init(void) {
-    vita2d_init_advanced_with_msaa(1 * 1024 * 1024, SCE_GXM_MULTISAMPLE_4X);
+    vita2d_init_advanced_with_msaa(3 * 1024 * 1024, SCE_GXM_MULTISAMPLE_4X);
     vita2d_set_vblank_wait(1);
     memcpy(g_base, _vita2d_ortho_matrix, sizeof g_base);
     apply_matrix(g_orient, 0, 0);

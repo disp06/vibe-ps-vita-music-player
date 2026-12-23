@@ -84,7 +84,7 @@ void config_load(const char *path) {
     }
     fclose(f);
     if (cfg.skin == 3 && !cfg.xeno) cfg.skin = SKIN_RETRO; /* the removed WinAmp skin */
-    if (cfg.skin < 0 || cfg.skin >= SKIN_COUNT) cfg.skin = 0;
+    if (cfg.skin < 0 || cfg.skin >= 28) cfg.skin = 0;
     if (cfg.orient < 0 || cfg.orient > 2) cfg.orient = 0;
     if (cfg.screen_off != 0 && cfg.screen_off != 5 && cfg.screen_off != 10 && cfg.screen_off != 15) cfg.screen_off = 10;
     if (cfg.lang < 0 || cfg.lang >= LANG_COUNT) cfg.lang = LANG_EN;
@@ -98,7 +98,7 @@ void config_load(const char *path) {
     cfg.xeno = 1;
     cfg.saver_delay = clampi(cfg.saver_delay,0,8);
     cfg.saver_key = clampi(cfg.saver_key,0,7);
-    cfg.scene = clampi(cfg.scene,0,5);
+    cfg.scene = clampi(cfg.scene,0,6);
     cfg.visual = clampi(cfg.visual, 0, 5);
     cfg.warmth = !!cfg.warmth;
     cfg.gapless = clampi(cfg.gapless, 0, 1);

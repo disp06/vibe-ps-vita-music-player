@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install libraries
-        run: vdpm install libvita2d mpg123 libvorbis libogg flac libpng zlib freetype libjpeg-turbo
+        run: vdpm install libvita2d mpg123 libvorbis libogg flac libpng zlib libjpeg-turbo bzip2 curl-mbedtls mbedtls zstd
 
       - name: Build
         run: |

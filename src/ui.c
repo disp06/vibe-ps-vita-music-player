@@ -1,3 +1,4 @@
+#include "es.h"
 /* Shared UI helpers: hit regions, formatting, settings rows and vector icons */
 #include "ui.h"
 #include "saver.h"
@@ -74,7 +75,7 @@ int ui_prev_page(int p) {
 static const int k_skin[SKIN_COUNT] = {S_SKIN_METRO, S_SKIN_RETRO, S_SKIN_MINIMAL};
 static const int k_orient[3] = {S_ORIENT_LAND, S_ORIENT_PORT, S_ORIENT_FLIP};
 static const int k_accent[6] = {S_ACC0, S_ACC1, S_ACC2, S_ACC3, S_ACC4, S_ACC5};
-static const int k_main[NSET_MAIN] = {S_L_SCREEN, S_L_SOUND, S_L_CONTROLS, S_L_POWER, S_L_STATS, [7]=S_L_ABOUT};
+static const int k_main[NSET_MAIN] = {S_L_SCREEN, S_L_SOUND, S_L_CONTROLS, S_L_POWER, S_L_STATS, [8]=S_L_ABOUT};
 static const int k_screen[9] = {S_L_STYLE, S_L_THEME, S_L_ACCENT, S_L_ORIENT, S_L_SCREEN_OFF,
                                 S_L_ALWAYS_ON, S_L_PIXEL, S_L_FPS, S_L_LANGUAGE};
 static const int k_sound[3] = {S_L_EQ, S_L_ENH, S_L_GAPLESS};
@@ -94,6 +95,7 @@ static const char *preset_name(int p) { return tr(k_preset[p >= 0 && p <= 12 ? p
 
 /* rows of each settings sub list */
 int set_mode_rows(int mode) {
+    if(mode>=SET_ES)return es_rows(mode);
     switch (mode) {
     case SET_SLEEP: return 12;
     case SET_SAVER: return 4;
@@ -117,6 +119,8 @@ int set_count(int page) {
 
 const char *set_label(int page, int i) {
     if (page == PAGE_PLAYLISTS) return pl_row_text(i);
+    if(ui.set_mode>=SET_ES)return es_label(i);
+    if(ui.set_mode==SET_MAIN&&i==7)return "Extensions Store";
     if (ui.set_mode == SET_MAIN && (i==5 || i==6)) return i==5 ? "Sleep timer" : "Screensaver";
     if (ui.set_mode == SET_SLEEP) {
         static const char *names[] = {"Off","Time of day","Custom duration","15 min","30 min","45 min","60 min","90 min","120 min","End of current folder","Sleep test (15 sec)","Last sleep check"};
@@ -187,12 +191,14 @@ const char *ui_button_name(unsigned b) {
     if (b & B_RIGHT) return tr(S_BTN_RIGHT);
     if (b & B_L) return "L";
     if (b & B_R) return "R";
-    if (b & B_START) return "start";
-    if (b & B_SELECT) return "select";
+    if (b & B_START) return "Start";
+    if (b & B_SELECT) return "Select";
     return "-";
 }
 
 void set_value(int page, int i, char *b, int m) {
+    if(page==PAGE_SETTINGS&&ui.set_mode>=SET_ES){es_value(i,b,m);return;}
+    if(page==PAGE_SETTINGS&&ui.set_mode==SET_MAIN&&i==7){snprintf(b,m,">");return;}
     if (page==PAGE_SETTINGS && timer_value(i,b,m)) return;
     if (page == PAGE_PLAYLISTS) {
         pl_row_value(i, b, m);
@@ -217,7 +223,7 @@ void set_value(int page, int i, char *b, int m) {
     }
     if (ui.set_mode == SET_SCREEN) {
         switch (i) {
-        case 0: snprintf(b, m, "%s", cfg.tape ? "TPS-L2" : cfg.skin == SKIN_XENO ? "Xeno" : tr(k_skin[cfg.skin])); break;
+        case 0: snprintf(b, m, "%s", cfg.tape ? "TPS-L2" : cfg.skin == SKIN_XENO ? "Xeno" : cfg.skin>=4?es_name(cfg.skin-4):tr(k_skin[cfg.skin])); break;
         case 1: snprintf(b, m, "%s", tr(cfg.dark ? S_DARK : S_LIGHT)); break;
         case 2: snprintf(b, m, "%s", tr(k_accent[cfg.accent % 6])); break;
         case 3: snprintf(b, m, "%s", tr(k_orient[cfg.orient])); break;
@@ -276,7 +282,7 @@ void set_value(int page, int i, char *b, int m) {
         snprintf(b, m, tr(S_STATS_FMT), plays, t / 3600, t / 60 % 60);
         break;
     }
-    default: snprintf(b, m, "%s", "Vibe 01.47"); break;
+    default: snprintf(b, m, "%s", "Vibe 01.57"); break;
     }
 }
 

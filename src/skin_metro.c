@@ -12,8 +12,7 @@
 
 static const uint32_t k_accent[6] = {0x00C4A4, 0x7300D8, 0xE2A11B, 0x0068FA, 0xEF5000, 0x0014E5}; /* BGR */
 
-static GTex *g_head;
-static int g_head_w, g_head_h, g_head_px;
+static int g_head_px;
 static float g_alpha = 1, g_ox;
 static float g_pivot = 1; /* animated page position for the parallax header */
 
@@ -26,11 +25,7 @@ static uint32_t ACC(void) { uint32_t b = k_accent[cfg.accent % 6]; return RGB(b 
 static uint32_t TRACK(void) { return cfg.dark ? RGB(70, 70, 70) : RGB(190, 190, 190); }
 
 static void make_header(void) {
-    int px = ui.land ? 92 : 136;
-    if (g_head && px == g_head_px) return;
-    if (g_head) gfx_tex_free(g_head);
-    g_head = font_render_gradient(FONT_LIGHT, px, "music", RGB(248, 148, 32), RGB(232, 46, 120), RGB(150, 22, 100), &g_head_w, &g_head_h);
-    g_head_px = px;
+    g_head_px=ui.land?92:136;
 }
 
 static void m_init(UI *u) { make_header(); }
@@ -119,7 +114,7 @@ static void appbar(void) {
 static const char *title_of(int page) {
     /* the pivot style is lowercase; settings keeps its own name */
     return tr(page == PAGE_PLAYING ? S_LIVE : page == PAGE_LIBRARY ? S_COLLECTION
-             : page == PAGE_SETTINGS ? S_SETTINGS : S_MPL);
+             : page == PAGE_SETTINGS ? S_SETTINGS_CAP : S_MPL);
 }
 
 static float pivot_title(int page) {
@@ -331,8 +326,7 @@ static void m_draw(UI *u) {
     g_alpha = 1;
     g_ox = 0;
     float hy = ui.land ? -24 : -34;
-    gfx_tex_draw(g_head, 0, 0, g_head_w, g_head_h, hx, hy, g_head_w, g_head_h, RGB(255, 255, 255));
-
+    font_gradient(FONT_LIGHT,g_head_px,hx,hy,"music",RGB(248,148,32),RGB(232,46,120),RGB(150,22,100));
     float slide_w = ui.W * 0.45f;
     if (ui.page_t < 1) {
         ui.hits_on = 0;

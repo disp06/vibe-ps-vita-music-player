@@ -22,12 +22,12 @@ typedef struct { float x, y, w, h; int act, param; } Hit;
 
 #define NBANDS 24
 #define NWAVE 256
-#define NSET_MAIN 8
+#define NSET_MAIN 9
 #define HITS_MAX 160
 
 /* settings sub lists (ui.set_mode) */
 enum { SET_MAIN = 0, SET_EQ = 1, SET_ENH = 2, SET_SCREEN = 3, SET_SOUND = 4,
-       SET_CONTROLS = 5, SET_REMAP = 6, SET_SOFF = 7, SET_DSP, SET_SLEEP, SET_SAVER, SET_DURATION, SET_CLOCK };
+       SET_CONTROLS = 5, SET_REMAP = 6, SET_SOFF = 7, SET_DSP, SET_SLEEP, SET_SAVER, SET_DURATION, SET_CLOCK, SET_ES, SET_CATS, SET_SKINS, SET_VIZ, SET_ITEM };
 
 typedef struct UI {
     int W, H, land;

@@ -61,7 +61,7 @@ int main(void) {
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
 
     gfx_init();
-    font_init("app0:assets/fonts");
+    if(font_init("app0:assets/fonts")<0){gfx_fini();sys_exit();return 1;}
     player_init();
     app_init(DATA_DIR);
 
@@ -177,6 +177,7 @@ int main(void) {
 
     app_shutdown();
     player_shutdown();
+    font_fini();
     gfx_fini();
     sys_exit();
     sceKernelExitProcess(0);

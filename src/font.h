@@ -8,7 +8,7 @@ enum { FONT_LIGHT = 0, FONT_REGULAR = 1, FONT_MONO = 2, FONT_CJK = 3, FONT_DEVA 
 
 int font_init(const char *dir);
 void font_fini(void);
-/* call before gfx_begin: the glyph atlas is only compacted between frames */
+/* call before gfx_begin: reset text diagnostics */
 void font_frame_begin(void);
 /* y is the top of the line box; returns the advance width */
 float font_draw(int f, float px, float x, float y, uint32_t c, const char *s);
@@ -21,8 +21,7 @@ float font_draw_fit_ex(int f, float px, float x, float y, float maxw, uint32_t c
 float font_draw_right(int f, float px, float xr, float y, uint32_t c, const char *s);
 float font_draw_center(int f, float px, float xc, float y, uint32_t c, const char *s);
 float font_ascent(int f, float px);
-/* renders text once into an RGBA texture with a horizontal colour gradient */
-GTex *font_render_gradient(int f, int px, const char *s, uint32_t c0, uint32_t cm, uint32_t c1, int *w, int *h);
+void font_gradient(int f,float px,float x,float y,const char *s,uint32_t a,uint32_t b,uint32_t c);
 int utf8_next(const char **s);
 
 #endif

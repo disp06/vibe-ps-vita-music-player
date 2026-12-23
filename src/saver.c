@@ -1,9 +1,10 @@
+#include "es.h"
 #include "ui.h"
 #include "saver.h"
 #include "sys.h"
 #include <math.h>
 #include <stdio.h>
-static const char *names[]={"Classic LED","Aurora","Prism bloom","Starflight","Liquid orbit","Neon tide"};
+static const char *names[]={"Classic LED","Aurora","Prism bloom","Starflight","Liquid orbit","Neon tide","Geiss"};
 int saver_delay(void) {
     static const int secs[]={0,5,10,15,30,60,120,300,600};
     return secs[cfg.saver_delay];
@@ -186,6 +187,40 @@ static void tide(void) {
         }
     }
 }
+/* Retain a short history of the scope and rotate successive traces.
+ * One complex multiply advances each point on the ring. */
+static void geiss(void){
+    static float wave[10][96];
+    static int head;
+    static double tick;
+    int layers=es_param(0), petals=es_param(1);
+    if(ui.t-tick>=.032||ui.t<tick){
+        tick=ui.t;head=(head+1)%10;
+        for(int i=0;i<96;i++)wave[head][i]=ui.wave[i*NWAVE/96];
+    }
+    float twist=.16f*sinf(t*.61f),mix=.5f+.5f*cosf(.37f*t);
+    float step=TAU*petals/96,cs=cosf(step),sn=sinf(step);
+    gfx_rect(0,0,ui.W,ui.H,es_tint(0));
+    for(int j=layers-1;j>=0;j--){
+        float a=t*.22f+j*twist,x=cosf(a),y=sinf(a);
+        float b=t*1.4f-j*.25f,q=cosf(b),w=sinf(b);
+        float rad=.47f+.25f*bass+j*.005f*es_param(2);
+        uint32_t color=col_mix(es_tint(1+j%2),es_tint(3+j%2),mix);
+        Point prev={0};
+        for(int i=0;i<=96;i++){
+            float z=rad+.12f*q+.01f*es_param(3)*wave[(head+10-j)%10][i%96];
+            Point p={cx+x*r*z*(1+.48f*mix),cy+y*r*z};
+            if(i){
+                if(j)line(prev,p,2+j*.45f,col_alpha(color,.48f*(layers-j)/layers));
+                else glow(prev,p,2+level*2,color);
+            }
+            prev=p;
+            float u=x*.99785892f-y*.06540313f;
+            y=y*.99785892f+x*.06540313f;x=u;
+            u=q*cs-w*sn;w=w*cs+q*sn;q=u;
+        }
+    }
+}
 void saver_draw(void) {
     static float phase;
     level=(ui.lvl_l+ui.lvl_r)*.5f;
@@ -194,7 +229,7 @@ void saver_draw(void) {
     t=phase;
     cx=ui.W*.5f; cy=ui.H*.5f; r=fminf(cx,cy)*.97f;
     gfx_rect_grad_v(0,0,ui.W,ui.H,col_hex(0x010207),col_hex(cfg.scene?0x0d0620:0));
-    static void (*const draw[])(void)={classic,aurora,bloom,stars,orbit,tide};
+    static void (*const draw[])(void)={classic,aurora,bloom,stars,orbit,tide,geiss};
     draw[cfg.scene]();
     flush();
     float age=ui.t-ui.scene_start;
